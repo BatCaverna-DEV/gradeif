@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 import { db } from '../db/knex.js'
 import { armazemPadrao } from '../db/sessoes.js'
 import { ErroConflito, ErroNaoEncontrado, ErroValidacao } from '../erros.js'
+import { PERFIS_DE_GESTAO } from '../perfis.js'
 
 // Hash usado quando o e-mail não existe, para que o tempo de resposta
 // não revele quais e-mails estão cadastrados.
@@ -49,6 +50,15 @@ export async function listarUsuarios() {
   return (await consulta().orderBy('u.nome')).map(paraUsuario)
 }
 
+// Contas ativas que podem ser editoras de um horário (gestores e presidentes).
+export async function listarGestores() {
+  return db('usuario')
+    .where({ ativo: true })
+    .whereIn('perfil', PERFIS_DE_GESTAO)
+    .orderBy('nome')
+    .select('id', 'nome', 'email', 'perfil')
+}
+
 async function validarVinculo(perfil, professorId, ignorarUsuario = null) {
   if (perfil === 'professor' && !professorId) {
     throw new ErroValidacao(
@@ -90,15 +100,16 @@ export async function criarUsuario({ nome, email, perfil, professorId = null, se
   return paraUsuario(await consulta().where('u.id', id).first())
 }
 
-// O gestor não pode tirar o próprio acesso (desativar-se ou deixar de ser gestor).
+// Quem cuida das contas não pode tirar o próprio acesso (desativar-se ou mudar o
+// próprio perfil): assim sempre resta um presidente.
 export async function atualizarUsuario(id, dados, usuarioAtual) {
   const atual = await db('usuario').where({ id }).first()
   if (!atual) throw new ErroNaoEncontrado('Usuário não encontrado')
   if (
     id === usuarioAtual.id &&
-    (dados.ativo === false || (dados.perfil && dados.perfil !== 'gestor'))
+    (dados.ativo === false || (dados.perfil && dados.perfil !== atual.perfil))
   ) {
-    throw new ErroConflito('Você não pode desativar a própria conta nem deixar de ser gestor')
+    throw new ErroConflito('Você não pode desativar a própria conta nem mudar o próprio perfil')
   }
   const perfil = dados.perfil ?? atual.perfil
   const professorId = dados.professorId !== undefined ? dados.professorId : atual.professor_id

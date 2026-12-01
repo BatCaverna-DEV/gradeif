@@ -430,7 +430,7 @@ const aba = ref('faltantes')
 const auth = useAuthStore()
 // Só o editor do horário altera; os outros gestores veem a grade sem poder mexer.
 const editavel = computed(
-  () => !!versao.value && !versao.value.publicada && auth.ehEditorDe(versao.value)
+  () => !!versao.value && !versao.value.publicada && auth.podeEditar(versao.value)
 )
 const base = computed(() => `/periodos/${periodoStore.ativoId}/versoes/${props.id}`)
 

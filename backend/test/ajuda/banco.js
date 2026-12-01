@@ -33,12 +33,13 @@ export async function limparBanco() {
 
 export const GESTOR = { email: 'gestor@teste.local', senha: 'senha-de-teste' }
 
-export async function criarGestor() {
+// perfil 'presidente' para os testes que cuidam das contas de acesso.
+export async function criarGestor(perfil = 'gestor') {
   const [id] = await db('usuario').insert({
     nome: 'Gestor de Teste',
     email: GESTOR.email,
     senha_hash: await bcrypt.hash(GESTOR.senha, 4),
-    perfil: 'gestor',
+    perfil,
   })
   return id
 }

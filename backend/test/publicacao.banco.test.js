@@ -46,7 +46,7 @@ describe.skipIf(!banco)('publicação e consulta (Fase 5)', () => {
     await limparBanco()
     ;({ periodoId } = await criarPeriodo())
     await importarTudo(periodoId)
-    gestorId = await criarGestor()
+    gestorId = await criarGestor('presidente')
     app = criarApp()
     gestor = request.agent(app)
     await gestor.post('/api/auth/login').send(GESTOR).expect(200)

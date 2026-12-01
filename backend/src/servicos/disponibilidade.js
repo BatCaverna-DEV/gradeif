@@ -10,6 +10,7 @@
 
 import { db } from '../db/knex.js'
 import { ErroConflito, ErroNaoEncontrado, ErroProibido, ErroValidacao } from '../erros.js'
+import { fazGestao } from '../perfis.js'
 
 export const TIPOS = ['professor', 'turma', 'sala']
 
@@ -46,7 +47,7 @@ async function exigirHorario(periodoId, versaoId, { paraEditar = false } = {}) {
 // Professor só vê e altera a própria disponibilidade, e só a do padrão do período
 // (a de cada horário é ajustada pelo gestor).
 export function verificarAcesso(usuario, tipo, recursoId, versaoId = null) {
-  if (usuario.perfil === 'gestor') return
+  if (fazGestao(usuario.perfil)) return
   if (versaoId) throw new ErroProibido('A disponibilidade de cada horário é ajustada pelo gestor')
   if (tipo !== 'professor' || !usuario.professorId || usuario.professorId !== recursoId) {
     throw new ErroProibido('Você só pode alterar a sua própria disponibilidade')
@@ -163,7 +164,7 @@ export async function resumoProfessores(periodoId, usuario, versaoId = null) {
       db('usuario').count('*').where('professor_id', db.ref('p.id')).as('contas')
     )
     .orderBy('p.nome')
-  if (usuario.perfil !== 'gestor') consulta.where('p.id', usuario.professorId ?? 0)
+  if (!fazGestao(usuario.perfil)) consulta.where('p.id', usuario.professorId ?? 0)
   return (await consulta).map((p) => ({
     id: p.id,
     nome: p.nome,
