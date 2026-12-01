@@ -173,3 +173,59 @@ export async function resumoProfessores(periodoId, usuario, versaoId = null) {
     temConta: Number(p.contas) > 0,
   }))
 }
+
+// Sincroniza a disponibilidade de um horário (destino) com a de outro horário do
+// período (origem) ou com o padrão do período (origem null): a do destino passa a
+// ser igual à da origem, substituindo tudo o que havia nele para os tipos de recurso
+// escolhidos (por padrão, professores, turmas e salas). É uma cópia: mudanças
+// posteriores em um não afetam o outro.
+export async function sincronizarDisponibilidade(
+  periodoId,
+  destinoId,
+  origemId = null,
+  tipos = TIPOS
+) {
+  if (origemId && origemId === destinoId) {
+    throw new ErroValidacao([], 'Escolha um horário de origem diferente do horário de destino')
+  }
+  const destino = await exigirHorario(periodoId, destinoId, { paraEditar: true })
+  const origem = await exigirHorario(periodoId, origemId)
+  const escolhidos = [...new Set(tipos)].filter((t) => TIPOS.includes(t))
+  if (!escolhidos.length) throw new ErroValidacao([], 'Escolha ao menos um tipo de recurso')
+
+  let removidas = 0
+  let copiadas = 0
+  await db.transaction(async (trx) => {
+    removidas = await trx('indisponibilidade')
+      .where({ periodo_id: periodoId, versao_id: destinoId })
+      .whereIn('tipo_recurso', escolhidos)
+      .delete()
+    const linhas = await trx('indisponibilidade')
+      .where({ periodo_id: periodoId })
+      .whereIn('tipo_recurso', escolhidos)
+      .modify(doEscopo(origemId))
+      .select('tipo_recurso', 'recurso_id', 'horario_id', 'rigida', 'motivo')
+    if (linhas.length) {
+      await trx('indisponibilidade').insert(
+        linhas.map((i) => ({
+          periodo_id: periodoId,
+          versao_id: destinoId,
+          tipo_recurso: i.tipo_recurso,
+          recurso_id: i.recurso_id,
+          horario_id: i.horario_id,
+          rigida: i.rigida,
+          motivo: i.motivo,
+        }))
+      )
+    }
+    copiadas = linhas.length
+  })
+
+  return {
+    destino: { id: destino.id, nome: destino.nome },
+    origem: origem ? { id: origem.id, nome: origem.nome } : null,
+    tipos: escolhidos,
+    removidas,
+    copiadas,
+  }
+}

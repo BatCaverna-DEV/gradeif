@@ -111,6 +111,67 @@ describe.skipIf(!banco)('disponibilidade por horário', () => {
     await gestor.get(`${base()}/turmas?versao=9999`).expect(404)
   })
 
+  it('sincroniza a disponibilidade de um horário com a de outro', async () => {
+    const versoes = `/api/periodos/${periodoId}/versoes`
+    const a = (await gestor.post(versoes).send({ nome: 'A' })).body
+    const b = (await gestor.post(versoes).send({ nome: 'B' })).body
+    const turma = await db('turma').where({ periodo_id: periodoId }).orderBy('id').first()
+    const daTurma = (v) => `${base()}/turma/${turma.id}?versao=${v}`
+
+    // A: Ana indisponível no 1º e prefere evitar o 2º; turma fechada no 3º.
+    await gestor
+      .put(daAna(a.id))
+      .send({
+        itens: [
+          { horarioId: horarios[0].id, rigida: true, motivo: 'Outro campus' },
+          { horarioId: horarios[1].id, rigida: false },
+        ],
+      })
+      .expect(200)
+    await gestor
+      .put(daTurma(a.id))
+      .send({ itens: [{ horarioId: horarios[2].id, rigida: true }] })
+      .expect(200)
+    // B: Ana indisponível no 4º (será substituído).
+    await gestor
+      .put(daAna(b.id))
+      .send({ itens: [{ horarioId: horarios[3].id, rigida: true }] })
+      .expect(200)
+
+    // Só professores: a turma de B continua livre.
+    const r = (
+      await gestor
+        .post(`${base()}/sincronizar?versao=${b.id}`)
+        .send({ origem: a.id, tipos: ['professor'] })
+        .expect(200)
+    ).body
+    expect(r).toMatchObject({ destino: { id: b.id }, origem: { id: a.id }, copiadas: 2 })
+    expect((await gestor.get(daAna(b.id))).body.itens).toEqual(
+      (await gestor.get(daAna(a.id))).body.itens
+    )
+    expect((await gestor.get(daTurma(b.id))).body.itens).toEqual([])
+
+    // Tudo: B fica igual a A; depois, mudar B não muda A.
+    await gestor.post(`${base()}/sincronizar?versao=${b.id}`).send({ origem: a.id }).expect(200)
+    expect((await gestor.get(daTurma(b.id))).body.itens.map((i) => i.horarioId)).toEqual([
+      horarios[2].id,
+    ])
+    await gestor.put(daAna(b.id)).send({ itens: [] }).expect(200)
+    expect((await gestor.get(daAna(a.id))).body.itens).toHaveLength(2)
+
+    // Com o padrão do período (origem null).
+    await gestor.post(`${base()}/sincronizar?versao=${a.id}`).send({ origem: null }).expect(200)
+    expect((await gestor.get(daAna(a.id))).body.itens).toEqual([])
+
+    // Erros: mesmo horário, origem inexistente, destino publicado.
+    await gestor.post(`${base()}/sincronizar?versao=${a.id}`).send({ origem: a.id }).expect(400)
+    await gestor.post(`${base()}/sincronizar?versao=${a.id}`).send({ origem: 9999 }).expect(404)
+    await db('versao_grade').where({ id: b.id }).update({ publicada: true })
+    await gestor.post(`${base()}/sincronizar?versao=${b.id}`).send({ origem: a.id }).expect(409)
+    // Horário publicado pode ser a origem.
+    await gestor.post(`${base()}/sincronizar?versao=${a.id}`).send({ origem: b.id }).expect(200)
+  })
+
   it('horário publicado não muda e o professor só mexe no padrão', async () => {
     const a = (await gestor.post(`/api/periodos/${periodoId}/versoes`).send({ nome: 'A' })).body
     await db('versao_grade').where({ id: a.id }).update({ publicada: true })
