@@ -49,6 +49,16 @@
               : 'Padrão do período: o que os professores informam; horários novos copiam daqui.'
           }}
         </span>
+        <BButton
+          v-if="versaoId"
+          size="sm"
+          variant="outline-primary"
+          class="ms-auto"
+          :disabled="somenteLeitura || salvando"
+          title="Deixa a disponibilidade deste horário igual à de outro horário"
+          @click="abrirSincronizacao"
+          >Sincronizar com outro horário</BButton
+        >
       </div>
       <div v-if="!horarios.length" class="small text-warning-emphasis mt-1">
         Nenhum horário criado ainda. Crie em
@@ -277,6 +287,37 @@
         <p v-else-if="auth.ehGestor" class="text-body-secondary">Escolha um recurso na lista.</p>
       </BCol>
     </BRow>
+
+    <BModal
+      v-model="sinc.visivel"
+      title="Sincronizar disponibilidade"
+      ok-title="Sincronizar"
+      cancel-title="Cancelar"
+      :ok-disabled="sinc.enviando || !sinc.tipos.length || sinc.origem === ''"
+      @ok.prevent="sincronizar"
+    >
+      <p class="small">
+        A disponibilidade do horário <strong>{{ horarioAtual?.nome }}</strong> passará a ser igual
+        à da origem escolhida. O que estiver marcado hoje neste horário, para os tipos escolhidos,
+        será substituído. Depois disso, cada horário segue com a sua: mudar um não muda o outro.
+      </p>
+      <BAlert :model-value="!!sinc.erro" variant="danger">{{ sinc.erro }}</BAlert>
+      <div class="mb-3">
+        <label for="origem-sinc" class="form-label fw-semibold">Copiar de</label>
+        <BFormSelect id="origem-sinc" v-model="sinc.origem" :options="opcoesOrigem" />
+      </div>
+      <fieldset>
+        <legend class="form-label fw-semibold fs-6">Recursos</legend>
+        <BFormCheckbox
+          v-for="t in TIPOS"
+          :key="t.valor"
+          v-model="sinc.tipos"
+          :value="t.valor"
+          inline
+          >{{ t.rotuloPlural }}</BFormCheckbox
+        >
+      </fieldset>
+    </BModal>
   </div>
 </template>
 
@@ -289,8 +330,10 @@ import {
   BButtonGroup,
   BCard,
   BCol,
+  BFormCheckbox,
   BFormInput,
   BFormSelect,
+  BModal,
   BRow,
   BSpinner,
 } from 'bootstrap-vue-next'
@@ -302,9 +345,9 @@ import { DIAS } from '@/utils/formato'
 import { normalizar } from '@/utils/texto'
 
 const TIPOS = [
-  { valor: 'professor', rotulo: 'Professor' },
-  { valor: 'turma', rotulo: 'Turma' },
-  { valor: 'sala', rotulo: 'Sala' },
+  { valor: 'professor', rotulo: 'Professor', rotuloPlural: 'Professores' },
+  { valor: 'turma', rotulo: 'Turma', rotuloPlural: 'Turmas' },
+  { valor: 'sala', rotulo: 'Sala', rotuloPlural: 'Salas' },
 ]
 const ROTULOS = { livre: 'livre', evitar: 'prefere evitar', indisponivel: 'indisponível' }
 const SIMBOLOS = { livre: '', evitar: '~', indisponivel: '✕' }
@@ -579,6 +622,50 @@ async function salvar() {
     erro.value = mensagemDeErro(e)
   } finally {
     salvando.value = false
+  }
+}
+
+// ---------- Sincronização com outro horário ----------
+// O horário aberto passa a ter a mesma disponibilidade de outro horário (ou do padrão).
+const sinc = ref({ visivel: false, origem: '', tipos: [], erro: '', enviando: false })
+const opcoesOrigem = computed(() => [
+  { value: '', text: 'Escolha a origem', disabled: true },
+  ...horarios.value
+    .filter((h) => h.id !== versaoId.value)
+    .map((h) => ({ value: h.id, text: `${h.nome}${h.publicada ? ' (publicado)' : ''}` })),
+  { value: null, text: 'Padrão do período (informado pelos professores)' },
+])
+
+function abrirSincronizacao() {
+  if (!podeSair()) return
+  sinc.value = {
+    visivel: true,
+    origem: '',
+    tipos: TIPOS.map((t) => t.valor),
+    erro: '',
+    enviando: false,
+  }
+}
+
+async function sincronizar() {
+  sinc.value.enviando = true
+  sinc.value.erro = ''
+  try {
+    const r = await http.post(`${base.value}/sincronizar${escopo.value}`, {
+      origem: sinc.value.origem,
+      tipos: sinc.value.tipos,
+    })
+    sinc.value.visivel = false
+    erro.value = ''
+    sucesso.value = `Disponibilidade do horário ${r.destino.nome} sincronizada com ${
+      r.origem ? `o horário ${r.origem.nome}` : 'o padrão do período'
+    }: ${r.copiadas} marcação(ões) copiada(s).`
+    await carregarRecursos()
+    await carregarMarcacoes()
+  } catch (e) {
+    sinc.value.erro = mensagemDeErro(e)
+  } finally {
+    sinc.value.enviando = false
   }
 }
 
