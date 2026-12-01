@@ -53,132 +53,195 @@
 
       <!-- Uma seção por situação de edição: os que eu edito primeiro. -->
       <template v-else>
-        <BCard v-for="g in grupos" :key="g.chave" no-body class="mb-3" :class="`grupo-${g.chave}`">
-          <div class="grupo-cabecalho d-flex flex-wrap align-items-center gap-2 px-3 py-2">
-            <i :class="`bi bi-${g.icone}`" aria-hidden="true" />
-            <h2 class="h6 mb-0">{{ g.titulo }}</h2>
+        <!-- O que está publicado agora, em destaque. -->
+        <div
+          v-if="publicado"
+          class="publicado-agora d-flex flex-wrap align-items-center gap-2 mb-3"
+        >
+          <i class="bi bi-broadcast" aria-hidden="true" />
+          <span
+            >Publicado agora: <strong>{{ publicado.nome }}</strong
+            >. É o que a consulta pública mostra.</span
+          >
+          <RouterLink
+            :to="{ name: 'versao', params: { id: publicado.id } }"
+            class="ms-auto small fw-semibold"
+            >Ver horário</RouterLink
+          >
+        </div>
+
+        <section v-for="g in grupos" :key="g.chave" class="mb-4" :aria-labelledby="`g-${g.chave}`">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <i :class="`bi bi-${g.icone} text-body-secondary`" aria-hidden="true" />
+            <h2 :id="`g-${g.chave}`" class="h6 mb-0">{{ g.titulo }}</h2>
             <span class="badge rounded-pill text-bg-light border">{{ g.itens.length }}</span>
             <span class="small text-body-secondary">{{ g.descricao }}</span>
           </div>
-          <p v-if="!g.itens.length" class="small text-body-secondary px-3 py-2 mb-0">
+          <div v-if="!g.itens.length" class="vazio small text-body-secondary">
             {{ g.vazio }}
-          </p>
-          <BTable
-            v-else
-            :items="g.itens"
-            :fields="CAMPOS"
-            responsive
-            hover
-            class="mb-0"
-            primary-key="id"
-          >
-            <template #cell(nome)="{ item }">
-              <RouterLink :to="{ name: 'versao', params: { id: item.id } }" class="fw-semibold">{{
-                item.nome
-              }}</RouterLink>
-              <BBadge v-if="item.publicada" variant="primary" class="ms-2">Publicado</BBadge>
-              <div class="small text-body-secondary">
-                {{ descricaoOrigem(item) }}
-                <span v-if="item.detalhes?.cancelada"> · geração encerrada antes do tempo</span>
+            <BButton variant="link" size="sm" class="p-0 align-baseline" @click="abrirNovo"
+              >Criar um horário</BButton
+            >
+          </div>
+
+          <div v-else class="cartoes">
+            <article
+              v-for="item in g.itens"
+              :key="item.id"
+              class="cartao"
+              :class="[`tom-${situacao(item).tom}`, { 'cartao-publicado': item.publicada }]"
+            >
+              <header class="d-flex align-items-start gap-2">
+                <div class="flex-grow-1 min-w-0">
+                  <div class="d-flex flex-wrap align-items-center gap-2">
+                    <RouterLink
+                      :to="{ name: 'versao', params: { id: item.id } }"
+                      class="nome text-truncate"
+                      :title="item.nome"
+                      >{{ item.nome }}</RouterLink
+                    >
+                    <BBadge v-if="item.publicada" variant="primary">
+                      <i class="bi bi-broadcast me-1" aria-hidden="true" />Publicado
+                    </BBadge>
+                  </div>
+                  <div class="small text-body-secondary">{{ descricaoOrigem(item) }}</div>
+                </div>
+                <BDropdown
+                  size="sm"
+                  variant="link"
+                  no-caret
+                  end
+                  toggle-class="mais text-body-secondary"
+                >
+                  <template #button-content>
+                    <i class="bi bi-three-dots-vertical" aria-hidden="true" />
+                    <span class="visually-hidden">Mais ações para {{ item.nome }}</span>
+                  </template>
+                  <BDropdownItem
+                    v-if="!item.publicada && item.totalAulas && podeEditar(item)"
+                    @click="pedirPublicacao(item)"
+                    ><i class="bi bi-broadcast me-2" aria-hidden="true" />Publicar</BDropdownItem
+                  >
+                  <BDropdownItem
+                    v-if="item.publicada && podeEditar(item)"
+                    @click="despublicar(item)"
+                    ><i class="bi bi-eye-slash me-2" aria-hidden="true" />Despublicar</BDropdownItem
+                  >
+                  <BDropdownItem
+                    v-if="!item.publicada && item.totalAulas && podeEditar(item)"
+                    :to="{ name: 'geracao', query: { horario: item.id } }"
+                    ><i class="bi bi-arrow-repeat me-2" aria-hidden="true" />Gerar de
+                    novo</BDropdownItem
+                  >
+                  <BDropdownItem
+                    v-if="item.totalAulas"
+                    :to="{ name: 'exportacoes', query: { versao: item.id } }"
+                    ><i class="bi bi-download me-2" aria-hidden="true" />Exportar</BDropdownItem
+                  >
+                  <BDropdownItem
+                    v-if="versoes.length > 1"
+                    :to="{ name: 'comparar', query: { a: item.id } }"
+                    ><i class="bi bi-layout-split me-2" aria-hidden="true" />Comparar</BDropdownItem
+                  >
+                  <BDropdownDivider />
+                  <BDropdownItem v-if="podeEditar(item)" @click="abrirRenomear(item)"
+                    ><i
+                      class="bi bi-input-cursor-text me-2"
+                      aria-hidden="true"
+                    />Renomear</BDropdownItem
+                  >
+                  <BDropdownItem @click="abrirNovo(item)"
+                    ><i class="bi bi-copy me-2" aria-hidden="true" />Duplicar</BDropdownItem
+                  >
+                  <template v-if="podeEditar(item)">
+                    <BDropdownDivider />
+                    <BDropdownItem
+                      variant="danger"
+                      :disabled="item.publicada"
+                      :title="item.publicada ? 'O horário publicado não pode ser excluído' : ''"
+                      @click="exclusao = { visivel: true, item }"
+                      ><i class="bi bi-trash me-2" aria-hidden="true" />Excluir</BDropdownItem
+                    >
+                  </template>
+                </BDropdown>
+              </header>
+
+              <div class="situacao" :title="situacao(item).dica">
+                <i :class="`bi bi-${situacao(item).icone}`" aria-hidden="true" />
+                {{ situacao(item).rotulo }}
               </div>
-            </template>
-            <template #cell(editor)="{ item }">
+
+              <dl class="numeros">
+                <div>
+                  <dt>Atribuições</dt>
+                  <dd>
+                    <RouterLink :to="{ name: 'horario-atribuicoes', params: { id: item.id } }">{{
+                      item.totalAtribuicoes
+                    }}</RouterLink>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Aulas na grade</dt>
+                  <dd>
+                    {{ item.totalAulas }}<span class="de"> / {{ item.aulasPrevistas ?? 0 }}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Pontuação</dt>
+                  <dd>{{ item.totalAulas ? formatarNumero(item.pontuacao) : '—' }}</dd>
+                </div>
+              </dl>
+
+              <div
+                class="progresso"
+                role="progressbar"
+                :aria-valuenow="progresso(item)"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-label="`${progresso(item)}% das aulas da semana na grade`"
+                :title="`${progresso(item)}% das aulas da semana na grade`"
+              >
+                <div class="progresso-barra" :style="{ width: `${progresso(item)}%` }" />
+              </div>
+
+              <div
+                v-if="item.aulasFixadas || item.aulasRevisar || item.detalhes?.cancelada"
+                class="d-flex flex-wrap gap-1"
+              >
+                <span v-if="item.aulasFixadas" class="etiqueta"
+                  ><i class="bi bi-pin-angle" aria-hidden="true" />
+                  {{ item.aulasFixadas }} fixada(s)</span
+                >
+                <span v-if="item.aulasRevisar" class="etiqueta etiqueta-aviso"
+                  ><i class="bi bi-exclamation-triangle" aria-hidden="true" />
+                  {{ item.aulasRevisar }} para revisar</span
+                >
+                <span v-if="item.detalhes?.cancelada" class="etiqueta etiqueta-aviso"
+                  ><i class="bi bi-stopwatch" aria-hidden="true" /> geração encerrada antes do
+                  tempo</span
+                >
+              </div>
+
               <EditorDoHorario :versao="item" compacto @atualizado="substituir" />
-            </template>
-            <template #cell(atribuicoes)="{ item }">
-              <RouterLink :to="{ name: 'horario-atribuicoes', params: { id: item.id } }">
-                {{ item.totalAtribuicoes }} atribuição(ões)
-              </RouterLink>
-              <span class="small text-body-secondary d-block"
-                >{{ item.aulasPrevistas ?? 0 }} aulas por semana</span
-              >
-            </template>
-            <template #cell(situacao)="{ item }">
-              <BBadge v-if="!item.totalAulas" variant="secondary">não gerado</BBadge>
-              <BBadge v-else-if="item.valida === null" variant="secondary">não avaliado</BBadge>
-              <BBadge v-else :variant="item.valida ? 'success' : 'danger'">
-                {{ item.valida ? 'válido' : `${item.custoRigido} rígida(s)` }}
-              </BBadge>
-            </template>
-            <template #cell(pontuacao)="{ item }">{{
-              item.totalAulas ? formatarNumero(item.pontuacao) : '—'
-            }}</template>
-            <template #cell(aulas)="{ item }">
-              {{ item.totalAulas }}
-              <span v-if="item.aulasFixadas" class="small text-body-secondary d-block"
-                >{{ item.aulasFixadas }} fixadas</span
-              >
-              <span v-if="item.aulasRevisar" class="small text-warning-emphasis d-block"
-                >{{ item.aulasRevisar }} para revisar</span
-              >
-            </template>
-            <template #cell(acoes)="{ item }">
-              <div class="d-flex flex-wrap gap-1 justify-content-end">
+
+              <footer class="d-flex flex-wrap gap-1 mt-auto pt-2">
+                <RouterLink :to="acaoPrincipal(item).para" class="btn btn-sm btn-primary">{{
+                  acaoPrincipal(item).rotulo
+                }}</RouterLink>
                 <RouterLink
                   :to="{ name: 'horario-atribuicoes', params: { id: item.id } }"
-                  class="btn btn-sm btn-outline-primary"
+                  class="btn btn-sm btn-outline-secondary"
                   >Atribuições</RouterLink
                 >
                 <RouterLink
                   :to="{ name: 'disponibilidade', query: { horario: item.id } }"
-                  class="btn btn-sm btn-outline-primary"
+                  class="btn btn-sm btn-outline-secondary"
                   >Disponibilidade</RouterLink
                 >
-                <RouterLink
-                  v-if="!item.publicada && podeEditar(item)"
-                  :to="{ name: 'geracao', query: { horario: item.id } }"
-                  class="btn btn-sm btn-outline-primary"
-                  >Gerar</RouterLink
-                >
-                <RouterLink
-                  v-if="!item.publicada && item.totalAulas"
-                  :to="{ name: 'editor-versao', params: { id: item.id } }"
-                  class="btn btn-sm btn-outline-primary"
-                  >{{ podeEditar(item) ? 'Editar' : 'Ver grade' }}</RouterLink
-                >
-                <BButton
-                  v-if="!item.publicada && item.totalAulas && podeEditar(item)"
-                  size="sm"
-                  variant="outline-success"
-                  @click="pedirPublicacao(item)"
-                  >Publicar</BButton
-                >
-                <BButton
-                  v-if="item.publicada && podeEditar(item)"
-                  size="sm"
-                  variant="outline-warning"
-                  @click="despublicar(item)"
-                  >Despublicar</BButton
-                >
-                <RouterLink
-                  v-if="item.totalAulas"
-                  :to="{ name: 'exportacoes', query: { versao: item.id } }"
-                  class="btn btn-sm btn-outline-secondary"
-                  >Exportar</RouterLink
-                >
-                <BButton
-                  v-if="podeEditar(item)"
-                  size="sm"
-                  variant="outline-secondary"
-                  @click="abrirRenomear(item)"
-                  >Renomear</BButton
-                >
-                <BButton size="sm" variant="outline-secondary" @click="abrirNovo(item)"
-                  >Duplicar</BButton
-                >
-                <BButton
-                  v-if="podeEditar(item)"
-                  size="sm"
-                  variant="outline-danger"
-                  :disabled="item.publicada"
-                  :title="item.publicada ? 'O horário publicado não pode ser excluído' : ''"
-                  @click="exclusao = { visivel: true, item }"
-                  >Excluir</BButton
-                >
-              </div>
-            </template>
-          </BTable>
-        </BCard>
+              </footer>
+            </article>
+          </div>
+        </section>
       </template>
       <p class="small text-body-secondary mt-2">
         Só o editor de cada horário o altera; os outros gestores visualizam e podem duplicá-lo. A
@@ -291,29 +354,21 @@ import {
   BBadge,
   BButton,
   BCard,
+  BDropdown,
+  BDropdownDivider,
+  BDropdownItem,
   BForm,
   BFormGroup,
   BFormInput,
   BFormSelect,
   BModal,
   BSpinner,
-  BTable,
 } from 'bootstrap-vue-next'
 import { http, mensagemDeErro } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { usePeriodoStore } from '@/stores/periodo'
 import EditorDoHorario from '@/components/EditorDoHorario.vue'
 import { formatarDataHora, formatarNumero } from '@/utils/formato'
-
-const CAMPOS = [
-  { key: 'nome', label: 'Horário' },
-  { key: 'editor', label: 'Editor' },
-  { key: 'atribuicoes', label: 'Atribuições' },
-  { key: 'situacao', label: 'Situação' },
-  { key: 'pontuacao', label: 'Pontuação', sortable: true },
-  { key: 'aulas', label: 'Aulas na grade' },
-  { key: 'acoes', label: '', thClass: 'text-end' },
-]
 
 const periodoStore = usePeriodoStore()
 const auth = useAuthStore()
@@ -346,6 +401,61 @@ function descricaoOrigem(item) {
   if (item.origem === 'solver' && geradoEm) return `Gerado em ${formatarDataHora(geradoEm)}`
   if (item.detalhes?.copiaDe) return `Cópia criada em ${formatarDataHora(item.criadaEm)}`
   return `Criado em ${formatarDataHora(item.criadaEm)}`
+}
+
+// ---------- Cartão de cada horário ----------
+const publicado = computed(() => versoes.value.find((v) => v.publicada) ?? null)
+
+// Situação da última geração ou edição; o tom pinta a faixa do cartão.
+function situacao(item) {
+  if (!item.totalAulas)
+    return {
+      tom: 'neutro',
+      icone: 'hourglass',
+      rotulo: 'Ainda não gerado',
+      dica: 'Ajuste as atribuições e a disponibilidade, depois gere a grade.',
+    }
+  if (item.valida === null)
+    return {
+      tom: 'neutro',
+      icone: 'question-circle',
+      rotulo: 'Não avaliado',
+      dica: 'Abra o horário para avaliá-lo com os dados atuais.',
+    }
+  if (item.valida)
+    return {
+      tom: 'ok',
+      icone: 'check-circle-fill',
+      rotulo: 'Válido',
+      dica: 'Nenhuma restrição rígida violada.',
+    }
+  return {
+    tom: 'erro',
+    icone: 'x-circle-fill',
+    rotulo: `${item.custoRigido} violação(ões) rígida(s)`,
+    dica: 'Há restrições rígidas violadas: veja no horário ou no editor.',
+  }
+}
+
+// Parte das aulas da semana que já está na grade.
+function progresso(item) {
+  const previstas = item.aulasPrevistas ?? 0
+  if (!previstas) return item.totalAulas ? 100 : 0
+  return Math.min(100, Math.round((item.totalAulas / previstas) * 100))
+}
+
+// O próximo passo natural do horário: gerar, editar ou só ver.
+function acaoPrincipal(item) {
+  if (item.publicada)
+    return { rotulo: 'Ver horário', para: { name: 'versao', params: { id: item.id } } }
+  if (!item.totalAulas)
+    return podeEditar(item)
+      ? { rotulo: 'Gerar grade', para: { name: 'geracao', query: { horario: item.id } } }
+      : { rotulo: 'Ver horário', para: { name: 'versao', params: { id: item.id } } }
+  return {
+    rotulo: podeEditar(item) ? 'Editar grade' : 'Ver grade',
+    para: { name: 'editor-versao', params: { id: item.id } },
+  }
 }
 
 // ---------- Seções: quem edita cada horário ----------
@@ -503,16 +613,149 @@ async function excluir() {
 </script>
 
 <style scoped>
-.grupo-cabecalho {
-  border-bottom: 1px solid var(--gf-borda);
-  background: var(--bs-tertiary-bg);
-}
-/* Os que eu edito ganham destaque na cor do sistema. */
-.grupo-meus {
-  border-color: var(--gf-verde-borda, var(--gf-borda));
-}
-.grupo-meus .grupo-cabecalho {
+.publicado-agora {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--gf-verde-borda);
+  border-radius: var(--gf-raio);
   background: var(--gf-verde-suave);
   color: var(--gf-verde-escuro);
+}
+.vazio {
+  padding: 1rem;
+  border: 1px dashed var(--gf-borda-grade);
+  border-radius: var(--gf-raio);
+  background: var(--gf-superficie);
+}
+
+.cartoes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+}
+.cartao {
+  --tom: var(--gf-borda-grade);
+  --tom-suave: var(--bs-tertiary-bg);
+  --tom-texto: var(--gf-texto-suave);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--gf-borda);
+  border-top: 4px solid var(--tom);
+  border-radius: var(--gf-raio);
+  background: var(--gf-superficie);
+  box-shadow: var(--gf-sombra);
+  transition:
+    box-shadow 0.15s,
+    transform 0.15s;
+}
+.cartao:hover {
+  box-shadow: var(--gf-sombra-forte);
+  transform: translateY(-1px);
+}
+.cartao-publicado {
+  outline: 2px solid var(--gf-verde-borda);
+}
+.tom-ok {
+  --tom: var(--gf-verde-vivo);
+  --tom-suave: var(--gf-verde-suave);
+  --tom-texto: var(--gf-verde-escuro);
+}
+.tom-erro {
+  --tom: var(--bs-danger);
+  --tom-suave: var(--bs-danger-bg-subtle);
+  --tom-texto: var(--bs-danger-text-emphasis);
+}
+.min-w-0 {
+  min-width: 0;
+}
+.nome {
+  font-weight: 700;
+  font-size: 1.05rem;
+  color: var(--gf-texto);
+  text-decoration: none;
+  max-width: 100%;
+}
+.nome:hover {
+  color: var(--gf-verde);
+  text-decoration: underline;
+}
+:deep(.mais) {
+  padding: 0 0.25rem;
+  line-height: 1;
+}
+.situacao {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--tom-suave);
+  color: var(--tom-texto);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.numeros {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin: 0;
+}
+.numeros dt {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--gf-texto-suave);
+}
+.numeros dd {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.numeros .de {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--gf-texto-suave);
+}
+.progresso {
+  height: 0.4rem;
+  border-radius: 999px;
+  background: var(--bs-tertiary-bg);
+  overflow: hidden;
+}
+.progresso-barra {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tom);
+}
+.tom-neutro .progresso-barra {
+  background: var(--gf-verde);
+}
+.etiqueta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--gf-borda);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--gf-texto-suave);
+}
+.etiqueta-aviso {
+  border-color: var(--bs-warning-border-subtle);
+  background: var(--bs-warning-bg-subtle);
+  color: var(--bs-warning-text-emphasis);
+}
+.cartao footer {
+  border-top: 1px solid var(--gf-borda);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cartao,
+  .cartao:hover {
+    transition: none;
+    transform: none;
+  }
 }
 </style>
