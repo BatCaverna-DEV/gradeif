@@ -181,6 +181,91 @@ describe.skipIf(!banco)('editor do horário', () => {
     await b.put(v).send({ nome: 'Agora é do B' }).expect(200)
   })
 
+  describe('presidente', () => {
+    const PRESIDENTE = { email: 'presidente@teste.local', senha: 'senha-do-presidente' }
+    let p
+    let idP
+
+    beforeEach(async () => {
+      idP = await criarUsuario({ nome: 'Presidente', ...PRESIDENTE, perfil: 'presidente' })
+      p = request.agent(app)
+      await p.post('/api/auth/login').send(PRESIDENTE).expect(200)
+    })
+
+    it('altera qualquer horário sem virar o editor', async () => {
+      const h = await novoHorario()
+      const v = `${base}/${h.id}`
+      await p.put(v).send({ nome: 'Pelo presidente' }).expect(200)
+      const disp = `/api/periodos/${periodoId}/disponibilidade/professor/${(await db('professor').first('id')).id}`
+      await p.put(`${disp}?versao=${h.id}`).send({ itens: [] }).expect(200)
+      const atribuicao = await db('atribuicao').where({ versao_id: h.id }).first('id')
+      const excluida = await p.delete(`${v}/atribuicoes/${atribuicao.id}`)
+      expect(excluida.status).toBeLessThan(300)
+      expect((await p.get(v).expect(200)).body.editor.id).toBe(idA)
+
+      // Também o horário sem editor, sem precisar assumir.
+      const [antigo] = await db('versao_grade').insert({ periodo_id: periodoId, nome: 'Antigo' })
+      await p.put(`${base}/${antigo}`).send({ nome: 'Antigo renomeado' }).expect(200)
+
+      // O publicado continua bloqueado para todos.
+      await db('versao_grade').where({ id: h.id }).update({ publicada: true })
+      await p.put(`${disp}?versao=${h.id}`).send({ itens: [] }).expect(409)
+      await p.delete(v).expect(409)
+    })
+
+    it('muda o editor de qualquer horário; o gestor não', async () => {
+      const h = await novoHorario()
+      const posse = `${base}/${h.id}/posse`
+      await a.post(posse).send({ usuarioId: idB }).expect(403)
+      await b.post(posse).send({ usuarioId: idB }).expect(403)
+      await p.post(posse).send({ usuarioId: 9999 }).expect(400)
+
+      const mudado = (await p.post(posse).send({ usuarioId: idB }).expect(200)).body
+      expect(mudado.editor).toEqual({ id: idB, nome: 'Outro Gestor' })
+      await a.put(`${base}/${h.id}`).send({ nome: 'De A' }).expect(403)
+      await b.put(`${base}/${h.id}`).send({ nome: 'De B' }).expect(200)
+
+      // O presidente pode ser o editor, e o publicado também muda de dono.
+      await p.post(posse).send({ usuarioId: idP }).expect(200)
+      await db('versao_grade').where({ id: h.id }).update({ publicada: true })
+      expect((await p.post(posse).send({ usuarioId: idA }).expect(200)).body.editor.id).toBe(idA)
+    })
+
+    it('é editor válido: recebe a transferência e não pode ter o horário assumido', async () => {
+      const h = await novoHorario()
+      const v = `${base}/${h.id}`
+      await a.post(`${v}/editor`).send({ usuarioId: idP }).expect(200)
+      await b.post(`${v}/assumir`).expect(403)
+      await b.put(v).send({ nome: 'De B' }).expect(403)
+    })
+
+    it('só o presidente cuida das contas; o gestor lista os editores possíveis', async () => {
+      await a.get('/api/usuarios').expect(403)
+      await a
+        .post('/api/usuarios')
+        .send({ nome: 'X', email: 'x@teste.local', perfil: 'gestor', senha: 'senha-do-x' })
+        .expect(403)
+      const gestores = (await a.get('/api/usuarios/gestores').expect(200)).body
+      expect(gestores.map((g) => g.id).sort()).toEqual([idA, idB, idP].sort())
+
+      const nova = (
+        await p
+          .post('/api/usuarios')
+          .send({
+            nome: 'Vice',
+            email: 'vice@teste.local',
+            perfil: 'presidente',
+            senha: 'senha-vice',
+          })
+          .expect(201)
+      ).body
+      expect(nova.perfil).toBe('presidente')
+      await p.put(`/api/usuarios/${idP}`).send({ perfil: 'gestor' }).expect(409)
+      await p.put(`/api/usuarios/${idP}`).send({ ativo: false }).expect(409)
+      await p.put(`/api/usuarios/${idA}`).send({ perfil: 'presidente' }).expect(200)
+    })
+  })
+
   it('excluir a conta do editor deixa o horário sem editor', async () => {
     const h = await novoHorario(b)
     await db('sessao').delete()

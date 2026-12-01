@@ -376,7 +376,7 @@ const versao = ref(null)
 const auth = useAuthStore()
 // Só o editor altera as atribuições; os outros gestores consultam.
 const editavel = computed(
-  () => !!versao.value && !versao.value.publicada && auth.ehEditorDe(versao.value)
+  () => !!versao.value && !versao.value.publicada && auth.podeEditar(versao.value)
 )
 const atribuicoes = ref([])
 const fora = ref([])

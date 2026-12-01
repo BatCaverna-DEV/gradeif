@@ -244,9 +244,9 @@
         </section>
       </template>
       <p class="small text-body-secondary mt-2">
-        Só o editor de cada horário o altera; os outros gestores visualizam e podem duplicá-lo. A
-        situação e a pontuação são as da última geração ou edição. A tela do horário reavalia com os
-        dados e os pesos atuais.
+        Só o editor de cada horário (e o presidente) o altera; os outros gestores visualizam e podem
+        duplicá-lo. A situação e a pontuação são as da última geração ou edição. A tela do horário
+        reavalia com os dados e os pesos atuais.
       </p>
     </template>
 
@@ -372,7 +372,7 @@ import { formatarDataHora, formatarNumero } from '@/utils/formato'
 
 const periodoStore = usePeriodoStore()
 const auth = useAuthStore()
-const podeEditar = (item) => auth.ehEditorDe(item)
+const podeEditar = (item) => auth.podeEditar(item)
 const periodo = computed(() => periodoStore.ativo)
 const base = computed(() => `/periodos/${periodo.value?.id}/versoes`)
 
@@ -478,7 +478,9 @@ const grupos = computed(() => {
       chave: 'outros',
       titulo: 'Editados por outros gestores',
       icone: 'people',
-      descricao: 'Você visualiza e pode duplicar.',
+      descricao: auth.ehPresidente
+        ? 'Como presidente, você altera e muda o editor.'
+        : 'Você visualiza e pode duplicar.',
       itens: deOutros,
     },
     {

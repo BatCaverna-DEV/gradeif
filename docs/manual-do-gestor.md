@@ -144,13 +144,21 @@ Em **Exportações** (ou **Exportar** na lista de versões):
 
 PDF de horário não publicado sai marcado como _versão de trabalho_.
 
-## 12. Contas de professores
+## 12. Contas e perfis
 
-Em **Usuários**, crie uma conta por professor, vinculada ao cadastro dele. Defina uma senha inicial e informe-a por um canal seguro.
+Há três perfis:
+
+- **Presidente:** faz tudo o que o gestor faz e, além disso, altera qualquer horário sem ser o editor dele, muda o editor de qualquer horário (**Mudar editor**, no menu do editor do horário) e é o único que cria e altera contas em **Usuários**. Pode haver mais de um.
+- **Gestor:** cuida do período e altera só os horários de que é editor.
+- **Professor:** marca a própria disponibilidade e vê a própria grade.
+
+O horário publicado continua bloqueado para todos, inclusive para o presidente: para ajustar, despublique ou duplique.
+
+Em **Usuários**, o presidente cria uma conta por professor, vinculada ao cadastro dele. Defina uma senha inicial e informe-a por um canal seguro.
 
 O professor entra, marca a própria **disponibilidade** (no padrão do período, que os horários novos copiam) e vê **Minha grade** depois da publicação. Cada pessoa troca a própria senha pelo menu do nome, no canto superior.
 
-Desativar uma conta encerra na hora as sessões abertas dela. Você não pode desativar a própria conta nem deixar de ser gestor.
+Desativar uma conta encerra na hora as sessões abertas dela. Ninguém pode desativar a própria conta nem mudar o próprio perfil; assim sempre resta um presidente.
 
 ## 13. Reimportação depois da grade pronta
 

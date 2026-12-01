@@ -60,7 +60,7 @@ A API recusa subir em produção com o `SESSION_SECRET` padrão.
 npm run migrate && npm run seed
 ```
 
-O seed cria o gestor. Entre no sistema e troque a senha pelo menu do usuário.
+O seed cria a conta inicial com o perfil **presidente**, que cria as demais contas. Numa instalação anterior a dezembro de 2026, a migration 014 promove essa conta (ou, se ela não existir, o gestor ativo mais antigo) a presidente. Entre no sistema e troque a senha pelo menu do usuário.
 
 ## 4. PM2
 

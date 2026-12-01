@@ -8,9 +8,14 @@ export const useAuthStore = defineStore('auth', () => {
   const verificado = ref(false) // já consultou /auth/eu nesta carga da página
 
   const autenticado = computed(() => !!usuario.value)
-  const ehGestor = computed(() => usuario.value?.perfil === 'gestor')
-  // Só o editor do horário (versao.editor) altera; os outros gestores visualizam.
+  // O presidente faz tudo o que o gestor faz, e mais: altera qualquer horário, muda
+  // o editor de qualquer horário e cuida das contas de acesso.
+  const ehPresidente = computed(() => usuario.value?.perfil === 'presidente')
+  const ehGestor = computed(() => ['presidente', 'gestor'].includes(usuario.value?.perfil))
+  // Editor do horário (versao.editor): o dono da edição.
   const ehEditorDe = (versao) => !!versao?.editor && versao.editor.id === usuario.value?.id
+  // Quem pode alterar o horário: o editor, ou o presidente (sem virar o editor).
+  const podeEditar = (versao) => !!versao && (ehPresidente.value || ehEditorDe(versao))
 
   definirAoNaoAutenticado(() => {
     usuario.value = null
@@ -44,5 +49,15 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { usuario, autenticado, ehGestor, ehEditorDe, carregar, entrar, sair }
+  return {
+    usuario,
+    autenticado,
+    ehPresidente,
+    ehGestor,
+    ehEditorDe,
+    podeEditar,
+    carregar,
+    entrar,
+    sair,
+  }
 })

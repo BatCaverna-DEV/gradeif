@@ -297,8 +297,8 @@
       @ok.prevent="sincronizar"
     >
       <p class="small">
-        A disponibilidade do horário <strong>{{ horarioAtual?.nome }}</strong> passará a ser igual
-        à da origem escolhida. O que estiver marcado hoje neste horário, para os tipos escolhidos,
+        A disponibilidade do horário <strong>{{ horarioAtual?.nome }}</strong> passará a ser igual à
+        da origem escolhida. O que estiver marcado hoje neste horário, para os tipos escolhidos,
         será substituído. Depois disso, cada horário segue com a sua: mudar um não muda o outro.
       </p>
       <BAlert :model-value="!!sinc.erro" variant="danger">{{ sinc.erro }}</BAlert>
@@ -367,7 +367,7 @@ const horarioAtual = computed(() => horarios.value.find((h) => h.id === versaoId
 // A disponibilidade de um horário só é alterada pelo editor dele (e não se publicado).
 const somenteLeitura = computed(
   () =>
-    !!horarioAtual.value && (horarioAtual.value.publicada || !auth.ehEditorDe(horarioAtual.value))
+    !!horarioAtual.value && (horarioAtual.value.publicada || !auth.podeEditar(horarioAtual.value))
 )
 function substituirHorario(atualizado) {
   horarios.value = horarios.value.map((h) => (h.id === atualizado.id ? atualizado : h))

@@ -230,7 +230,7 @@ const rota = useRoute()
 // Só entram os horários não publicados de que o usuário é o editor.
 const horarios = ref([])
 const destinoId = ref(null)
-const abertos = computed(() => horarios.value.filter((h) => !h.publicada && auth.ehEditorDe(h)))
+const abertos = computed(() => horarios.value.filter((h) => !h.publicada && auth.podeEditar(h)))
 const opcoesDestino = computed(() => [
   ...abertos.value.map((h) => ({ value: h.id, text: `Horário: ${h.nome}` })),
   { value: null, text: 'Só a oferta do período (nenhum horário)' },

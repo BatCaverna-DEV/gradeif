@@ -15,6 +15,7 @@ import { z } from 'zod'
 import { validar } from '../middlewares/validar.js'
 import { exigirEditorDoHorario, exigirLogin } from '../middlewares/autenticacao.js'
 import { ErroProibido } from '../erros.js'
+import { fazGestao } from '../perfis.js'
 import * as servico from '../servicos/disponibilidade.js'
 
 const rotas = Router({ mergeParams: true })
@@ -49,7 +50,7 @@ rotas.get('/professores', validar({ params: Periodo, query: Escopo }), async (re
 
 // Tempos fechados de todas as turmas (para o editor e a visualização da grade).
 rotas.get('/turmas', validar({ params: Periodo, query: Escopo }), async (req, res) => {
-  if (req.session.usuario.perfil !== 'gestor')
+  if (!fazGestao(req.session.usuario.perfil))
     throw new ErroProibido('A disponibilidade das turmas é consultada pelo gestor')
   res.json(await servico.indisponiveisDasTurmas(req.params.periodoId, versaoDa(req)))
 })

@@ -1,4 +1,5 @@
-<!-- F5-08 — Contas de acesso: gestores e professores vinculados ao cadastro. -->
+<!-- F5-08 — Contas de acesso (só o presidente): presidentes, gestores e professores
+     vinculados ao cadastro. -->
 <template>
   <div>
     <header class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
@@ -39,8 +40,8 @@
           <div class="small text-body-secondary">{{ item.email }}</div>
         </template>
         <template #cell(perfil)="{ item }">
-          <BBadge :variant="item.perfil === 'gestor' ? 'dark' : 'secondary'">{{
-            item.perfil
+          <BBadge :variant="VARIANTES[item.perfil] ?? 'secondary'">{{
+            ROTULOS[item.perfil] ?? item.perfil
           }}</BBadge>
           <div v-if="item.professor" class="small text-body-secondary">{{ item.professor }}</div>
         </template>
@@ -74,13 +75,14 @@
     >
       <BAlert :model-value="!!form.erro" variant="danger" class="small">{{ form.erro }}</BAlert>
       <BForm @submit.prevent="salvar">
-        <BFormGroup label="Perfil" label-for="perfil">
+        <BFormGroup label="Perfil" label-for="perfil" :description="DESCRICOES[form.perfil]">
           <BFormSelect
             id="perfil"
             v-model="form.perfil"
             :options="[
               { value: 'professor', text: 'Professor' },
               { value: 'gestor', text: 'Gestor' },
+              { value: 'presidente', text: 'Presidente' },
             ]"
             :disabled="form.id === auth.usuario?.id"
           />
@@ -164,6 +166,15 @@ import {
 import { http, mensagemDeErro } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { usePeriodoStore } from '@/stores/periodo'
+
+const ROTULOS = { presidente: 'Presidente', gestor: 'Gestor', professor: 'Professor' }
+const VARIANTES = { presidente: 'primary', gestor: 'dark', professor: 'secondary' }
+const DESCRICOES = {
+  presidente:
+    'Faz tudo o que o gestor faz, altera qualquer horário, muda o editor de qualquer horário e cuida das contas.',
+  gestor: 'Gestão do período. Altera só os horários de que é editor.',
+  professor: 'Informa a própria disponibilidade e consulta a própria grade.',
+}
 
 const CAMPOS = [
   { key: 'nome', label: 'Conta', sortable: true },

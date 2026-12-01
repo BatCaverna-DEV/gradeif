@@ -4,7 +4,9 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import LayoutPrincipal from '@/layouts/LayoutPrincipal.vue'
 
-const GESTOR = ['gestor']
+// O presidente faz tudo o que o gestor faz; as contas de acesso são só dele.
+const GESTOR = ['presidente', 'gestor']
+const PRESIDENTE = ['presidente']
 
 const routes = [
   {
@@ -52,7 +54,7 @@ const routes = [
         path: 'disponibilidade',
         name: 'disponibilidade',
         component: () => import('@/views/DisponibilidadeView.vue'),
-        meta: { titulo: 'Disponibilidade', perfis: ['gestor', 'professor'] },
+        meta: { titulo: 'Disponibilidade', perfis: ['presidente', 'gestor', 'professor'] },
       },
       {
         path: 'exportacoes',
@@ -64,7 +66,7 @@ const routes = [
         path: 'usuarios',
         name: 'usuarios',
         component: () => import('@/views/UsuariosView.vue'),
-        meta: { titulo: 'Usuários', perfis: GESTOR },
+        meta: { titulo: 'Usuários', perfis: PRESIDENTE },
       },
       {
         path: 'minha-grade',

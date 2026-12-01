@@ -317,10 +317,10 @@ let fonte = null
 const emAndamento = computed(() => !!job.value?.ativo)
 const erros = computed(() => pendencias.value.filter((p) => p.nivel === 'erro'))
 // O horário publicado não pode ser regerado, e só o editor gera o horário.
-const podeGerar = (v) => !v.publicada && auth.ehEditorDe(v)
+const podeGerar = (v) => !v.publicada && auth.podeEditar(v)
 function rotuloHorario(v) {
   if (v.publicada) return `${v.nome} (publicado)`
-  if (!auth.ehEditorDe(v))
+  if (!auth.podeEditar(v))
     return `${v.nome} (${v.editor ? `editado por ${v.editor.nome}` : 'sem editor'})`
   return `${v.nome}${v.totalAulas ? '' : ' (sem aulas)'}`
 }
@@ -331,7 +331,7 @@ const opcoesHorario = computed(() => [
 // Encerrar a geração em andamento: só o editor do horário que está sendo gerado.
 const podeCancelar = computed(() => {
   const gerado = versoes.value.find((v) => v.id === job.value?.opcoes?.versaoId)
-  return !gerado || auth.ehEditorDe(gerado)
+  return !gerado || auth.podeEditar(gerado)
 })
 const horarioEscolhido = computed(() => versoes.value.find((v) => v.id === form.versaoId) ?? null)
 

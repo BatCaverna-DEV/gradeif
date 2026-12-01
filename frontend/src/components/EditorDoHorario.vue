@@ -1,9 +1,11 @@
 <!--
   Editor do horário: um editor por vez. Mostra quem edita e, conforme o caso,
-  "Transferir edição" (para o editor), "Assumir edição" (horário sem editor) ou o
-  aviso de somente leitura (para os outros gestores).
+  "Transferir edição" (para o editor), "Assumir edição" (horário sem editor),
+  "Mudar editor" (para o presidente, que altera qualquer horário) ou o aviso de
+  somente leitura (para os outros gestores).
   compacto: versão de uma linha, para a tabela de horários.
-  Emite "atualizado" com o horário (resumo da API) depois de transferir ou assumir.
+  Emite "atualizado" com o horário (resumo da API) depois de transferir, assumir ou
+  mudar o editor.
 -->
 <template>
   <div v-if="versao">
@@ -19,8 +21,16 @@
           size="sm"
           variant="link"
           class="p-0 ms-1"
-          @click="abrirTransferencia"
+          @click="abrirTransferencia('transferir')"
           >transferir</BButton
+        >
+        <BButton
+          v-else-if="auth.ehPresidente"
+          size="sm"
+          variant="link"
+          class="p-0 ms-1"
+          @click="abrirTransferencia('posse')"
+          >mudar editor</BButton
         >
       </template>
       <template v-else>
@@ -32,18 +42,24 @@
     </div>
 
     <!-- Selo: uma linha no cabeçalho do editor e da tela do horário -->
-    <span
-      v-else-if="selo"
-      class="selo-editor"
-      :class="souEditor ? 'selo-meu' : versao.editor ? 'selo-leitura' : 'selo-livre'"
-    >
+    <span v-else-if="selo" class="selo-editor" :class="classeDoSelo">
       <template v-if="souEditor">
         <i class="bi bi-pencil-square" aria-hidden="true" />
         <span title="Você é o editor deste horário. Os outros gestores só visualizam."
           >Você edita</span
         >
-        <BButton size="sm" variant="link" class="p-0" @click="abrirTransferencia"
+        <BButton size="sm" variant="link" class="p-0" @click="abrirTransferencia('transferir')"
           >transferir</BButton
+        >
+      </template>
+      <template v-else-if="comoPresidente && versao.editor">
+        <i class="bi bi-shield-check" aria-hidden="true" />
+        <span
+          :title="`Como presidente, você altera este horário. ${versao.editor.nome} continua sendo o editor.`"
+          >Presidente · {{ versao.editor.nome }} edita</span
+        >
+        <BButton size="sm" variant="link" class="p-0" @click="abrirTransferencia('posse')"
+          >mudar editor</BButton
         >
       </template>
       <template v-else-if="versao.editor">
@@ -66,14 +82,32 @@
     <BAlert
       v-else
       :model-value="true"
-      :variant="souEditor ? 'light' : 'warning'"
+      :variant="souEditor ? 'light' : comoPresidente && versao.editor ? 'info' : 'warning'"
       class="d-flex flex-wrap align-items-center gap-2 py-2"
     >
       <template v-if="souEditor">
         <i class="bi bi-pencil-square" aria-hidden="true" />
         <span>Você é o editor deste horário. Os outros gestores só visualizam.</span>
-        <BButton size="sm" variant="outline-primary" class="ms-auto" @click="abrirTransferencia"
+        <BButton
+          size="sm"
+          variant="outline-primary"
+          class="ms-auto"
+          @click="abrirTransferencia('transferir')"
           >Transferir edição</BButton
+        >
+      </template>
+      <template v-else-if="comoPresidente && versao.editor">
+        <i class="bi bi-shield-check" aria-hidden="true" />
+        <span
+          >Como presidente, você pode alterar este horário.
+          <strong>{{ versao.editor.nome }}</strong> continua sendo o editor.</span
+        >
+        <BButton
+          size="sm"
+          variant="outline-primary"
+          class="ms-auto"
+          @click="abrirTransferencia('posse')"
+          >Mudar editor</BButton
         >
       </template>
       <template v-else-if="versao.editor">
@@ -102,13 +136,18 @@
 
     <BModal
       v-model="transferencia.visivel"
-      title="Transferir edição"
-      ok-title="Transferir"
+      :title="transferencia.modo === 'posse' ? 'Mudar editor' : 'Transferir edição'"
+      :ok-title="transferencia.modo === 'posse' ? 'Mudar editor' : 'Transferir'"
       cancel-title="Cancelar"
       :ok-disabled="!transferencia.usuarioId || enviando"
       @ok.prevent="transferir"
     >
-      <p>
+      <p v-if="transferencia.modo === 'posse'">
+        Escolha quem passa a ser o editor de <strong>{{ versao.nome }}</strong
+        ><template v-if="versao.editor"> no lugar de {{ versao.editor.nome }}</template
+        >. Só o novo editor (e o presidente) poderá alterar este horário.
+      </p>
+      <p v-else>
         Passe a edição de <strong>{{ versao.nome }}</strong> para outro gestor. Depois disso, só ele
         poderá alterar este horário; você continua podendo visualizá-lo.
       </p>
@@ -121,7 +160,7 @@
         variant="secondary"
         class="mb-0"
       >
-        Não há outro gestor ativo. Crie a conta na tela de usuários.
+        Não há outro gestor ativo. O presidente cria as contas na tela de usuários.
       </BAlert>
       <BFormGroup
         v-else
@@ -160,23 +199,43 @@ const auth = useAuthStore()
 const periodoStore = usePeriodoStore()
 
 const souEditor = computed(() => auth.ehEditorDe(props.versao))
+// O presidente altera qualquer horário sem ser o editor.
+const comoPresidente = computed(() => auth.ehPresidente && !souEditor.value)
 const base = computed(() => `/periodos/${periodoStore.ativoId}/versoes/${props.versao?.id}`)
+
+const classeDoSelo = computed(() => {
+  if (souEditor.value) return 'selo-meu'
+  if (!props.versao?.editor) return 'selo-livre'
+  return comoPresidente.value ? 'selo-presidente' : 'selo-leitura'
+})
 
 const enviando = ref(false)
 const erro = ref('')
 const gestores = ref([])
-const transferencia = reactive({ visivel: false, usuarioId: null, erro: '', carregando: false })
+// modo 'transferir': o editor passa a edição; 'posse': o presidente define o editor.
+const transferencia = reactive({
+  visivel: false,
+  modo: 'transferir',
+  usuarioId: null,
+  erro: '',
+  carregando: false,
+})
 
 const opcoesGestores = computed(() =>
   gestores.value
-    .filter((u) => u.perfil === 'gestor' && u.ativo && u.id !== auth.usuario?.id)
-    .map((u) => ({ value: u.id, text: `${u.nome} (${u.email})` }))
+    .filter((u) =>
+      transferencia.modo === 'posse' ? u.id !== props.versao?.editor?.id : u.id !== auth.usuario?.id
+    )
+    .map((u) => ({
+      value: u.id,
+      text: `${u.nome}${u.id === auth.usuario?.id ? ' (você)' : ''} · ${u.perfil === 'presidente' ? 'presidente' : 'gestor'}`,
+    }))
 )
 
-async function abrirTransferencia() {
-  Object.assign(transferencia, { visivel: true, usuarioId: null, erro: '', carregando: true })
+async function abrirTransferencia(modo) {
+  Object.assign(transferencia, { visivel: true, modo, usuarioId: null, erro: '', carregando: true })
   try {
-    gestores.value = await http.get('/usuarios')
+    gestores.value = await http.get('/usuarios/gestores')
   } catch (e) {
     transferencia.erro = mensagemDeErro(e)
   } finally {
@@ -188,7 +247,8 @@ async function transferir() {
   enviando.value = true
   transferencia.erro = ''
   try {
-    const atualizado = await http.post(`${base.value}/editor`, {
+    const rota = transferencia.modo === 'posse' ? 'posse' : 'editor'
+    const atualizado = await http.post(`${base.value}/${rota}`, {
       usuarioId: transferencia.usuarioId,
     })
     transferencia.visivel = false
@@ -230,6 +290,10 @@ async function assumir() {
 .selo-meu {
   background: var(--gf-verde-suave);
   color: var(--gf-verde-escuro);
+}
+.selo-presidente {
+  background: var(--bs-info-bg-subtle);
+  color: var(--bs-info-text-emphasis);
 }
 .selo-leitura {
   background: var(--bs-warning-bg-subtle);

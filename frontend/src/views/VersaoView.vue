@@ -53,7 +53,7 @@
           v-if="!versao.publicada"
           :to="{ name: 'editor-versao', params: { id } }"
           class="btn btn-sm btn-primary"
-          >{{ auth.ehEditorDe(versao) ? 'Editar' : 'Abrir no editor' }}</RouterLink
+          >{{ auth.podeEditar(versao) ? 'Editar' : 'Abrir no editor' }}</RouterLink
         >
         <ControlesDaGrade />
       </div>

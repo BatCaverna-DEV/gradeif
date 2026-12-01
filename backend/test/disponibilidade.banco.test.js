@@ -23,7 +23,7 @@ describe.skipIf(!banco)('disponibilidade por horário', () => {
     await limparBanco()
     ;({ periodoId } = await criarPeriodo())
     await importarTudo(periodoId)
-    await criarGestor()
+    await criarGestor('presidente')
     app = criarApp()
     gestor = request.agent(app)
     await gestor.post('/api/auth/login').send(GESTOR).expect(200)

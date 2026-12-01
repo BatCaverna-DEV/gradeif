@@ -264,13 +264,16 @@ const GRUPOS = [
   {
     titulo: 'Geral',
     itens: [
-      { nome: 'usuarios', rotulo: 'Usuários', icone: 'people', gestor: true },
+      { nome: 'usuarios', rotulo: 'Usuários', icone: 'people', presidente: true },
       { nome: 'consulta', rotulo: 'Consulta pública', icone: 'globe2' },
     ],
   },
 ]
 
-const podeVer = (i) => (!i.gestor || auth.ehGestor) && (!i.professor || !auth.ehGestor)
+const podeVer = (i) =>
+  (!i.gestor || auth.ehGestor) &&
+  (!i.presidente || auth.ehPresidente) &&
+  (!i.professor || !auth.ehGestor)
 const gruposVisiveis = computed(() =>
   GRUPOS.map((g) => ({ ...g, itens: g.itens.filter(podeVer) })).filter((g) => g.itens.length)
 )
@@ -283,7 +286,10 @@ const iniciais = computed(() => {
   return (partes[0][0] + (partes.length > 1 ? partes.at(-1)[0] : '')).toUpperCase()
 })
 const rotuloPerfil = computed(
-  () => ({ gestor: 'Gestor', professor: 'Professor' })[auth.usuario?.perfil] ?? auth.usuario?.perfil
+  () =>
+    ({ presidente: 'Presidente', gestor: 'Gestor', professor: 'Professor' })[
+      auth.usuario?.perfil
+    ] ?? auth.usuario?.perfil
 )
 
 // Fecha o menu do celular ao trocar de página.

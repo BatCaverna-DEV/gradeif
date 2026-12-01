@@ -10,8 +10,10 @@
 //   POST   /api/periodos/:periodoId/versoes/:id/despublicar
 //   POST   /api/periodos/:periodoId/versoes/:id/editor        { usuarioId }  transfere a edição
 //   POST   /api/periodos/:periodoId/versoes/:id/assumir                      assume horário sem editor
+//   POST   /api/periodos/:periodoId/versoes/:id/posse         { usuarioId }  presidente define o editor
 // Alterar um horário (renomear, publicar, despublicar, excluir) é só do editor
-// dele (servicos/editorDoHorario.js); os outros gestores consultam e duplicam.
+// dele (servicos/editorDoHorario.js) e do presidente; os outros gestores
+// consultam e duplicam.
 //   GET    /api/periodos/:periodoId/versoes/:id/exportar/pdf?tipo=turma|professor|sala|campus&recurso=ID
 //   GET    /api/periodos/:periodoId/versoes/:id/exportar/xlsx                  (F5-02 a F5-04)
 import { Router } from 'express'
@@ -21,7 +23,7 @@ import { exigirEditorDoHorario, exigirPerfil, PERFIS } from '../middlewares/aute
 import * as servico from '../servicos/versoes.js'
 import { despublicarVersao, publicarVersao } from '../servicos/publicacao.js'
 import * as exportacao from '../servicos/exportacao.js'
-import { assumirEdicao, transferirEdicao } from '../servicos/editorDoHorario.js'
+import { assumirEdicao, definirEditor, transferirEdicao } from '../servicos/editorDoHorario.js'
 
 const rotas = Router({ mergeParams: true })
 rotas.use(exigirPerfil(PERFIS.GESTOR))
@@ -137,6 +139,21 @@ rotas.post(
   async (req, res) => {
     const { periodoId, id } = req.params
     await transferirEdicao(periodoId, id, req.session.usuario, req.body.usuarioId)
+    res.json(await servico.resumoVersao(periodoId, id))
+  }
+)
+
+// O presidente define o editor de qualquer horário (muda a posse).
+rotas.post(
+  '/:id/posse',
+  exigirPerfil(PERFIS.PRESIDENTE),
+  validar({
+    params: Versao,
+    body: z.object({ usuarioId: z.number({ error: 'Escolha o gestor' }).int().positive() }),
+  }),
+  async (req, res) => {
+    const { periodoId, id } = req.params
+    await definirEditor(periodoId, id, req.session.usuario, req.body.usuarioId)
     res.json(await servico.resumoVersao(periodoId, id))
   }
 )
