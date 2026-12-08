@@ -5,7 +5,7 @@
 // atribuições de uma vez (ver oferta.js). As cinco planilhas separadas da
 // descrição continuam aceitas; a de salas é a única ainda necessária.
 import { z } from 'zod'
-import { normalizar, separarLista } from './texto.js'
+import { normalizar, separarLista, separarNomes } from './texto.js'
 
 // ---------- Tipos de campo ----------
 
@@ -462,6 +462,14 @@ export const PLANILHAS = {
         exemplo: 'FP',
         descricao: 'Opcional. Sem ela, a sigla é gerada pelas iniciais do nome da disciplina',
       },
+      {
+        campo: 'siapes',
+        rotulo: 'SIAPE',
+        sinonimos: ['siape do professor', 'siapes', 'matricula siape'],
+        exemplo: '1234567',
+        descricao:
+          'Opcional. SIAPE do professor; com ele o professor é reconhecido mesmo com o nome escrito de outro jeito. Dois professores: na mesma ordem da coluna Professor',
+      },
     ],
     esquema: z
       .object({
@@ -475,7 +483,14 @@ export const PLANILHAS = {
           mensagemMin: 'Informe ao menos uma aula semanal',
           max: 40,
         }),
-        professores: lista('Informe o professor'),
+        professores: z.preprocess(
+          (v) => (vazio(v) ? [] : separarNomes(v)),
+          z.array(z.string()).min(1, 'Informe o professor')
+        ),
+        siapes: z.preprocess(
+          (v) => (vazio(v) ? [] : separarLista(v)),
+          z.array(z.string().max(20, 'SIAPE com no máximo 20 caracteres'))
+        ),
         turno: z.preprocess((v) => (vazio(v) ? [] : separarLista(v)), z.array(z.string())),
         numeroAlunos: inteiroOpcional({
           min: 0,
@@ -494,6 +509,13 @@ export const PLANILHAS = {
             code: 'custom',
             path: ['tamanhoBloco'],
             message: 'O bloco não pode ser maior que as aulas semanais',
+          })
+        }
+        if (d.siapes.length && d.professores && d.siapes.length !== d.professores.length) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['siapes'],
+            message: 'Informe um SIAPE para cada professor, na mesma ordem',
           })
         }
       }),

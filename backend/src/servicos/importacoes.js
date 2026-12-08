@@ -3,6 +3,11 @@ import { db } from '../db/knex.js'
 import { ErroConflito, ErroNaoEncontrado } from '../erros.js'
 import { gerarPrevia, lerArquivos } from '../importacao/previa.js'
 import { confirmarImportacao, semIds } from '../importacao/gravacao.js'
+import {
+  buscarDiarios,
+  configurada as batcavernaConfigurada,
+  diariosParaOferta,
+} from '../integracao/batcaverna.js'
 
 async function exigirPeriodo(periodoId) {
   const periodo = await db('periodo_letivo').where({ id: periodoId }).first('id')
@@ -35,6 +40,35 @@ export async function confirmar(periodoId, arquivos, usuarioId, { versaoId = nul
   await exigirPeriodo(periodoId)
   const versao = await horarioDeDestino(periodoId, versaoId)
   const lidos = await lerArquivos(arquivos)
+  return confirmarImportacao({ periodoId, lidos, usuarioId, versao })
+}
+
+// ---------- Sincronização com o Batcaverna ----------
+// Os diários do calendário de mesmo nome que o período viram uma planilha de oferta
+// e passam pela mesma prévia e confirmação dos arquivos.
+
+async function lerDoBatcaverna(periodoId) {
+  const periodo = await db('periodo_letivo').where({ id: periodoId }).first('id', 'nome')
+  if (!periodo) throw new ErroNaoEncontrado('Período letivo não encontrado')
+  const turnos = await db('turno').where({ periodo_id: periodoId }).pluck('nome')
+  const resposta = await buscarDiarios(periodo.nome)
+  const { leitura, avisos } = diariosParaOferta(resposta, { periodo: periodo.nome, turnos })
+  return [{ arquivo: `Batcaverna · ${periodo.nome}`, leitura, avisos }]
+}
+
+export function situacaoBatcaverna() {
+  return { configurada: batcavernaConfigurada() }
+}
+
+export async function previaBatcaverna(periodoId, { versaoId = null } = {}) {
+  const versao = await horarioDeDestino(periodoId, versaoId)
+  const lidos = await lerDoBatcaverna(periodoId)
+  return semIds(await gerarPrevia(db, periodoId, lidos, { versao }))
+}
+
+export async function confirmarBatcaverna(periodoId, usuarioId, { versaoId = null } = {}) {
+  const versao = await horarioDeDestino(periodoId, versaoId)
+  const lidos = await lerDoBatcaverna(periodoId)
   return confirmarImportacao({ periodoId, lidos, usuarioId, versao })
 }
 

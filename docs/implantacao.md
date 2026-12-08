@@ -56,6 +56,15 @@ GESTOR_SENHA=senha-provisoria
 
 A API recusa subir em produção com o `SESSION_SECRET` padrão.
 
+**Sincronização com o Batcaverna (opcional).** Para trazer os diários do Batcaverna como atribuições (botão "Sincronizar com o Batcaverna" em Importação), acrescente o endereço da API do Batcaverna e uma chave longa, a mesma que vai em `INTEGRACAO_CHAVE` no `.env` do Batcaverna:
+
+```ini
+BATCAVERNA_URL=http://localhost:3000
+BATCAVERNA_CHAVE=gere-com-openssl-rand-hex-32
+```
+
+O período do GradeIF busca o calendário de mesmo nome no Batcaverna (período `2027.1` → calendário ano 2027, semestre 1). Sem as duas variáveis, o botão não aparece.
+
 ```bash
 npm run migrate && npm run seed
 ```
