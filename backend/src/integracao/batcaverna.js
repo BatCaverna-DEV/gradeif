@@ -1,5 +1,9 @@
 // Sincronização com o Batcaverna: cada diário de lá vira uma atribuição aqui.
 //
+// Usa a API de leitura do Batcaverna (/integracao/v1, ver INTEGRACAO.md lá):
+//   GET /integracao/v1/calendarios              → acha o calendário do período
+//   GET /integracao/v1/calendarios/:id/oferta   → cursos, turmas e diários
+//
 // Os diários são convertidos em linhas da planilha de oferta e seguem o mesmo
 // caminho dela (prévia, confirmação, histórico e importação num horário), então as
 // regras de identificação são as da oferta:
@@ -14,18 +18,40 @@ import { PLANILHAS } from '../importacao/planilhas.js'
 import { chave } from '../importacao/texto.js'
 
 const TEMPO_LIMITE = 15_000
+const ATIVO = 1
 
-export const configurada = () => Boolean(env.BATCAVERNA_URL && env.BATCAVERNA_CHAVE)
+export const configurada = () => Boolean(env.BATCAVERNA_URL && env.BATCAVERNA_TOKEN)
 
-const Resposta = z.object({
-  calendario: z.object({ descricao: z.string().nullable().optional() }).passthrough(),
+const Calendarios = z.array(
+  z
+    .object({
+      id: z.string(),
+      ano: z.number().nullable(),
+      semestre: z.number().nullable(),
+      status: z.number().nullable(),
+    })
+    .passthrough()
+)
+
+const Oferta = z.object({
+  cursos: z.array(
+    z.object({ id: z.string(), descricao: z.string(), categoria: z.number().nullable() })
+  ),
+  turmas: z.array(
+    z.object({
+      id: z.string(),
+      codigo: z.string(),
+      status: z.number().nullable(),
+      cursoId: z.string().nullable(),
+    })
+  ),
   diarios: z.array(
     z.object({
       id: z.string(),
-      disciplina: z.string(),
+      descricao: z.string(),
       aulasSemana: z.number().nullable(),
-      turma: z.object({ codigo: z.string(), descricao: z.string().nullable().optional() }),
-      curso: z.object({ nome: z.string(), categoria: z.number().nullable() }).nullable(),
+      status: z.number().nullable(),
+      turmaId: z.string().nullable(),
       professor: z.object({ siape: z.string(), nome: z.string() }).nullable(),
     })
   ),
@@ -33,21 +59,13 @@ const Resposta = z.object({
 
 const erroDoBatcaverna = (mensagem) => new ErroHttp(502, mensagem)
 
-// GET /integracao/gradeif/diarios?periodo=2026.1 no Batcaverna.
-export async function buscarDiarios(periodoNome) {
-  if (!configurada()) {
-    throw new ErroConflito(
-      'A sincronização com o Batcaverna não está configurada: defina BATCAVERNA_URL e BATCAVERNA_CHAVE no servidor'
-    )
-  }
+// GET num caminho da API de integração; devolve o JSON validado pelo esquema.
+async function obter(caminho, esquema, { aoNaoEncontrar } = {}) {
   const base = env.BATCAVERNA_URL.endsWith('/') ? env.BATCAVERNA_URL : `${env.BATCAVERNA_URL}/`
-  const url = new URL('integracao/gradeif/diarios', base)
-  url.searchParams.set('periodo', periodoNome)
-
   let resposta
   try {
-    resposta = await fetch(url, {
-      headers: { 'X-Chave-Integracao': env.BATCAVERNA_CHAVE, Accept: 'application/json' },
+    resposta = await fetch(new URL(`integracao/v1/${caminho}`, base), {
+      headers: { 'X-Integracao-Token': env.BATCAVERNA_TOKEN, Accept: 'application/json' },
       signal: AbortSignal.timeout(TEMPO_LIMITE),
     })
   } catch (erro) {
@@ -58,14 +76,10 @@ export async function buscarDiarios(periodoNome) {
     )
   }
   const corpo = await resposta.json().catch(() => null)
-  if (resposta.status === 404) {
-    throw new ErroNaoEncontrado(
-      corpo?.message ?? `O Batcaverna não tem o calendário ${periodoNome}`
-    )
-  }
+  if (resposta.status === 404 && aoNaoEncontrar) throw new ErroNaoEncontrado(aoNaoEncontrar)
   if (resposta.status === 401 || resposta.status === 503) {
     throw erroDoBatcaverna(
-      'O Batcaverna recusou a chave de integração; confira BATCAVERNA_CHAVE aqui e INTEGRACAO_CHAVE lá'
+      'O Batcaverna recusou o token de integração; confira BATCAVERNA_TOKEN aqui e INTEGRACAO_TOKEN lá'
     )
   }
   if (!resposta.ok) {
@@ -73,30 +87,59 @@ export async function buscarDiarios(periodoNome) {
       `O Batcaverna respondeu com erro (${resposta.status})${corpo?.message ? `: ${corpo.message}` : ''}`
     )
   }
-  const lido = Resposta.safeParse(corpo)
+  const lido = esquema.safeParse(corpo)
   if (!lido.success) throw erroDoBatcaverna('O Batcaverna respondeu num formato inesperado')
   return lido.data
 }
 
+// Oferta do calendário do Batcaverna com o mesmo nome do período ("2027.1" → ano
+// 2027, semestre 1). Havendo mais de um, vale o ativo (a lista vem do mais recente).
+export async function buscarOferta(periodoNome) {
+  if (!configurada()) {
+    throw new ErroConflito(
+      'A sincronização com o Batcaverna não está configurada: defina BATCAVERNA_URL e BATCAVERNA_TOKEN no servidor'
+    )
+  }
+  const partes = String(periodoNome).match(/^(\d{4})\.(\d)$/)
+  if (!partes) {
+    throw new ErroConflito(
+      `O período ${periodoNome} não está no formato ano.semestre (ex.: 2027.1), que identifica o calendário no Batcaverna`
+    )
+  }
+  const [ano, semestre] = [Number(partes[1]), Number(partes[2])]
+  const calendarios = (await obter('calendarios', Calendarios)).filter(
+    (c) => c.ano === ano && c.semestre === semestre
+  )
+  const calendario = calendarios.find((c) => c.status === ATIVO) ?? calendarios[0]
+  const naoTem = `O Batcaverna não tem o calendário ${periodoNome}`
+  if (!calendario) throw new ErroNaoEncontrado(naoTem)
+  return obter(`calendarios/${encodeURIComponent(calendario.id)}/oferta`, Oferta, {
+    aoNaoEncontrar: naoTem,
+  })
+}
+
+// Os textos vêm como estão no banco do Batcaverna: tira espaços sobrando.
+const limpo = (texto) =>
+  String(texto ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
 // "20261.1.TDS.CNT.1191.1N" → { serie: 1, turno: 'N' } (último trecho do código do SUAP).
 export function lerCodigoDaTurma(codigo) {
-  const ultimo = String(codigo ?? '')
-    .split('.')
-    .pop()
-    .trim()
+  const ultimo = limpo(codigo).split('.').pop()
   const m = ultimo.match(/^(\d{1,2})\s*([MVN])$/i)
   return m ? { serie: Number(m[1]), turno: m[2].toUpperCase() } : { serie: null, turno: null }
 }
 
 const NOME_DO_TURNO = { M: 'matutino', V: 'vespertino', N: 'noturno' }
 
-// Série no formato que a oferta usa para deduzir o nível: curso anual (categoria 1
-// no Batcaverna) é integrado; semestral, superior (subsequente o gestor ajusta).
+// Série no formato que a oferta usa para deduzir o nível. Categoria do curso no
+// Batcaverna: 1 = 40 h/aula (anual, integrado), 2 = 20 h/aula (semestral,
+// subsequente), 3 = superior.
+const SERIE_POR_CATEGORIA = { 1: 'ano', 2: 'módulo', 3: 'período' }
 function periodoDoCurso(categoria, serie) {
-  if (!serie) return ''
-  if (categoria === 1) return `${serie}º ano`
-  if (categoria === 2) return `${serie}º período`
-  return ''
+  const palavra = SERIE_POR_CATEGORIA[categoria]
+  return serie && palavra ? `${serie}º ${palavra}` : ''
 }
 
 const COLUNAS = [
@@ -111,19 +154,26 @@ const COLUNAS = [
   'turno',
 ]
 
-// Converte a resposta do Batcaverna na leitura de uma planilha de oferta.
+// Converte a oferta do Batcaverna na leitura de uma planilha de oferta. Entram só
+// os diários ativos de turmas ativas.
 //   periodo: nome do período (vai na coluna Semestre, que a oferta confere)
 //   turnos:  nomes dos turnos do período; turno que não existe aqui fica em branco
-export function diariosParaOferta({ diarios }, { periodo, turnos = [] }) {
+export function diariosParaOferta({ cursos, turmas, diarios }, { periodo, turnos = [] }) {
   const avisos = []
   const semProfessor = []
   const semAulas = []
   const turnosDoPeriodo = new Set(turnos.map(chave))
   const turnosAusentes = new Set()
   const porAtribuicao = new Map()
+  const cursoPorId = new Map(cursos.map((c) => [c.id, c]))
+  const turmaPorId = new Map(turmas.filter((t) => t.status === ATIVO).map((t) => [t.id, t]))
 
   for (const d of diarios) {
-    const rotulo = `${d.turma.codigo} · ${d.disciplina}`
+    const turma = turmaPorId.get(d.turmaId)
+    if (d.status !== ATIVO || !turma) continue
+    const codigo = limpo(turma.codigo)
+    const disciplina = limpo(d.descricao)
+    const rotulo = `${codigo} · ${disciplina}`
     if (!d.professor) {
       semProfessor.push(rotulo)
       continue
@@ -132,30 +182,32 @@ export function diariosParaOferta({ diarios }, { periodo, turnos = [] }) {
       semAulas.push(rotulo)
       continue
     }
-    const k = `${chave(d.turma.codigo)}|${chave(d.disciplina)}`
+    const professor = { siape: limpo(d.professor.siape), nome: limpo(d.professor.nome) }
+    const k = `${chave(codigo)}|${chave(disciplina)}`
     const existente = porAtribuicao.get(k)
     if (existente) {
       // Mesma disciplina duas vezes na turma (ex.: dividida entre professores):
       // uma atribuição só, com os professores das duas.
-      if (!existente.professores.some((p) => p.siape === d.professor.siape))
-        existente.professores.push(d.professor)
+      if (!existente.professores.some((p) => p.siape === professor.siape))
+        existente.professores.push(professor)
       existente.aulas = Math.max(existente.aulas, d.aulasSemana)
       existente.juntados++
       continue
     }
-    const { serie, turno } = lerCodigoDaTurma(d.turma.codigo)
+    const curso = cursoPorId.get(turma.cursoId)
+    const { serie, turno } = lerCodigoDaTurma(codigo)
     let turnoDaLinha = ''
     if (turno) {
       if (turnosDoPeriodo.has(NOME_DO_TURNO[turno])) turnoDaLinha = NOME_DO_TURNO[turno]
       else turnosAusentes.add(NOME_DO_TURNO[turno])
     }
     porAtribuicao.set(k, {
-      turma: d.turma.codigo,
-      curso: d.curso?.nome ?? 'Sem curso',
-      periodoCurso: periodoDoCurso(d.curso?.categoria, serie),
-      disciplina: d.disciplina,
+      turma: codigo,
+      curso: limpo(curso?.descricao) || 'Sem curso',
+      periodoCurso: periodoDoCurso(curso?.categoria, serie),
+      disciplina,
       aulas: d.aulasSemana,
-      professores: [d.professor],
+      professores: [professor],
       turno: turnoDaLinha,
       juntados: 0,
     })
