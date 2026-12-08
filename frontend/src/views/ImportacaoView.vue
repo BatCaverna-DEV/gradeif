@@ -21,11 +21,14 @@
             <p class="small text-body-secondary mb-2">
               Colunas:
               <strong>Semestre, Turma, Curso, Período, Disciplina, Aulas/semana e Professor</strong
-              >. Opcionais: Turno, Alunos, Tamanho do bloco e Sigla. CSV separado por ponto e
+              >. Opcionais: Turno, Alunos, Tamanho do bloco, Sigla e SIAPE. CSV separado por ponto e
               vírgula ou XLSX.
             </p>
             <ul class="small text-body-secondary ps-3 mb-2">
-              <li>Professor e disciplina são reconhecidos pelo nome; a sigla é gerada.</li>
+              <li>
+                Professor é reconhecido pelo SIAPE (com a coluna) ou pelo nome; disciplina, pelo
+                nome, e a sigla é gerada.
+              </li>
               <li>
                 Sem a coluna Turno, a turma nova aceita todos os turnos: defina o turno depois em
                 Dados.
@@ -102,6 +105,26 @@
                 Validar
               </BButton>
             </BForm>
+            <div v-if="batcaverna" class="border-top mt-3 pt-3">
+              <div class="d-flex flex-wrap gap-2 align-items-center">
+                <span class="small fw-semibold">Ou traga os diários do Batcaverna</span>
+                <BButton
+                  variant="outline-primary"
+                  size="sm"
+                  class="ms-auto"
+                  :disabled="!!ocupado"
+                  @click="sincronizar"
+                >
+                  <BSpinner v-if="ocupado === 'sincronizar'" small class="me-2" />
+                  Sincronizar com o Batcaverna
+                </BButton>
+              </div>
+              <div class="form-text">
+                Cada diário do calendário {{ periodo.nome }} com professor vira uma atribuição
+                (turma, disciplina, professor e aulas por semana). O professor é reconhecido pelo
+                SIAPE. Passa pela mesma prévia antes de gravar.
+              </div>
+            </div>
           </BCard>
         </BCol>
       </BRow>
@@ -261,11 +284,23 @@ const ocupado = ref('')
 const erro = ref('')
 const sucesso = ref('')
 
+// De onde veio a prévia: 'arquivo' (planilhas enviadas) ou 'batcaverna'.
+const origem = ref('arquivo')
+const batcaverna = ref(false)
+
 // A prévia vale para os arquivos e o destino que a geraram; trocou, some.
 watch([selecionados, destinoId], () => {
   previa.value = null
   erro.value = ''
 })
+
+async function carregarSituacaoBatcaverna() {
+  try {
+    batcaverna.value = (await http.get(`${base.value}/batcaverna`)).configurada
+  } catch {
+    batcaverna.value = false
+  }
+}
 
 const situacaoGeral = computed(() => {
   const p = previa.value
@@ -278,7 +313,11 @@ const situacaoGeral = computed(() => {
     if (rejeitadas) partes.push(`${rejeitadas} linha(s) rejeitada(s)`)
     return {
       cor: 'danger',
-      texto: `${partes.join(' e ')}. Corrija a planilha e envie de novo; nada será gravado enquanto houver rejeição.`,
+      texto: `${partes.join(' e ')}. ${
+        origem.value === 'batcaverna'
+          ? 'Corrija no Batcaverna ou em Dados e sincronize de novo'
+          : 'Corrija a planilha e envie de novo'
+      }; nada será gravado enquanto houver rejeição.`,
     }
   }
   if (!p.podeConfirmar) {
@@ -297,8 +336,24 @@ const situacaoGeral = computed(() => {
   }
 })
 
+async function sincronizar() {
+  ocupado.value = 'sincronizar'
+  origem.value = 'batcaverna'
+  erro.value = ''
+  sucesso.value = ''
+  previa.value = null
+  try {
+    previa.value = await http.post(`${base.value}/batcaverna/previa${sufixoDestino.value}`)
+  } catch (e) {
+    erro.value = mensagemDeErro(e)
+  } finally {
+    ocupado.value = ''
+  }
+}
+
 async function validar() {
   ocupado.value = 'validar'
+  origem.value = 'arquivo'
   erro.value = ''
   sucesso.value = ''
   previa.value = null
@@ -319,14 +374,14 @@ async function confirmar() {
   ocupado.value = 'confirmar'
   erro.value = ''
   try {
-    const r = await http.enviar(
-      `${base.value}${sufixoDestino.value}`,
-      'arquivos',
-      listaArquivos.value
-    )
+    // Do Batcaverna, o servidor busca os diários de novo e refaz a prévia antes de gravar.
+    const r =
+      origem.value === 'batcaverna'
+        ? await http.post(`${base.value}/batcaverna${sufixoDestino.value}`)
+        : await http.enviar(`${base.value}${sufixoDestino.value}`, 'arquivos', listaArquivos.value)
     const criadas = r.arquivos.reduce((s, a) => s + a.resumo.criar, 0)
     const atualizadas = r.arquivos.reduce((s, a) => s + a.resumo.atualizar, 0)
-    sucesso.value = `Importação gravada: ${criadas} registro(s) novo(s) e ${atualizadas} atualização(ões) na oferta.`
+    sucesso.value = `${origem.value === 'batcaverna' ? 'Sincronização' : 'Importação'} gravada: ${criadas} registro(s) novo(s) e ${atualizadas} atualização(ões) na oferta.`
     if (r.horario) {
       sucesso.value += ` No horário ${r.horario.nome}: ${r.horario.adicionar} atribuição(ões) adicionada(s) e ${r.horario.atualizar} atualizada(s).`
     }
@@ -376,6 +431,7 @@ watch(
     if (!periodo.value) return
     carregarHorarios()
     carregarHistorico()
+    carregarSituacaoBatcaverna()
   },
   { immediate: true }
 )

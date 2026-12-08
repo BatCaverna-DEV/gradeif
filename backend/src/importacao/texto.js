@@ -32,6 +32,15 @@ export function tipoAmbiente(texto) {
   return valor || 'sala'
 }
 
+// Lista de nomes de pessoas: só separadores explícitos, porque " e " aparece no
+// meio de nomes ("Ana Paula e Silva").
+export function separarNomes(texto) {
+  return String(texto ?? '')
+    .split(/[,;/|\n]/)
+    .map((parte) => parte.trim())
+    .filter(Boolean)
+}
+
 // Lista escrita numa célula: "M, V", "1234567; 7654321", "Matutino e Noturno".
 export function separarLista(texto) {
   return String(texto ?? '')

@@ -93,7 +93,7 @@ function lista(mapa, k, item) {
 async function carregar(trx, periodoId, ctx) {
   const periodo = await trx('periodo_letivo').where({ id: periodoId }).first('nome')
   const [professores, disciplinas, turmas, atribuicoes, vinculos] = await Promise.all([
-    trx('professor').select('id', 'nome'),
+    trx('professor').select('id', 'nome', 'siape'),
     trx('disciplina').select('id', 'sigla', 'nome', 'tipo_ambiente'),
     trx('turma')
       .where({ periodo_id: periodoId })
@@ -123,6 +123,7 @@ async function carregar(trx, periodoId, ctx) {
     turnos: ctx.turnos,
     cursos: ctx.cursos,
     professoresPorNome: new Map(),
+    professoresPorSiape: new Map(),
     nomeProfessor: new Map(professores.map((p) => [p.id, p.nome])),
     disciplinasPorNome: new Map(),
     disciplinasPorSigla: new Map(),
@@ -135,8 +136,11 @@ async function carregar(trx, periodoId, ctx) {
     anunciados: new Set(),
     adotadas: new Set(),
   }
-  for (const p of professores)
-    lista(o.professoresPorNome, chave(p.nome), { id: p.id, nome: p.nome })
+  for (const p of professores) {
+    const item = { id: p.id, nome: p.nome, siape: p.siape }
+    lista(o.professoresPorNome, chave(p.nome), item)
+    if (p.siape) o.professoresPorSiape.set(chave(p.siape), item)
+  }
   for (const d of disciplinas) {
     const item = { id: d.id, sigla: d.sigla, nome: d.nome }
     lista(o.disciplinasPorNome, chave(d.nome), item)
@@ -287,9 +291,62 @@ function resolverDisciplina(o, dados, erros, avisos) {
   return nova
 }
 
-function resolverProfessores(o, nomes, erros, avisos) {
+// Com SIAPE: o professor é achado pelo SIAPE; se nenhum tiver esse SIAPE, pelo nome
+// (e o SIAPE passa a ser registrado nele) ou é criado já com o SIAPE.
+function resolverProfessorPorSiape(o, nome, siape, erros, avisos) {
+  const ks = `siape:${chave(siape)}`
+  const novo = o.novos.professores.get(ks)
+  if (novo) return novo
+  const porSiape = o.professoresPorSiape.get(chave(siape))
+  if (porSiape) return porSiape
+  const k = chave(nome)
+  const novoPorNome = o.novos.professores.get(k)
+  if (novoPorNome && !novoPorNome.siape) {
+    novoPorNome.siape = siape
+    o.novos.professores.set(ks, novoPorNome)
+    o.professoresPorSiape.set(chave(siape), novoPorNome)
+    return novoPorNome
+  }
+  const homonimos = o.professoresPorNome.get(k) ?? []
+  const semSiape = homonimos.filter((p) => !p.siape)
+  if (semSiape.length === 1) {
+    const p = semSiape[0]
+    p.siape = siape
+    p.definirSiape = siape
+    o.professoresPorSiape.set(chave(siape), p)
+    avisos.push(`O SIAPE ${siape} será registrado para ${p.nome}`)
+    return p
+  }
+  if (semSiape.length > 1) {
+    erros.push({
+      coluna: 'Professor',
+      mensagem: `Há ${semSiape.length} professores chamados "${nome}" sem SIAPE; informe o SIAPE em Dados antes de importar`,
+    })
+    return null
+  }
+  if (homonimos.length) {
+    erros.push({
+      coluna: 'SIAPE',
+      mensagem: `${nome} está cadastrado(a) com o SIAPE ${homonimos.map((p) => p.siape).join(', ')}, não ${siape}; corrija em Dados ou na origem`,
+    })
+    return null
+  }
+  const p = { id: null, nome, siape, novo: true }
+  o.novos.professores.set(ks, p)
+  o.novos.professores.set(k, p)
+  o.professoresPorSiape.set(chave(siape), p)
+  avisos.push(`Professor(a) ${nome} será cadastrado(a) com o SIAPE ${siape}`)
+  return p
+}
+
+function resolverProfessores(o, nomes, siapes, erros, avisos) {
   const encontrados = []
-  for (const nome of nomes) {
+  for (const [i, nome] of nomes.entries()) {
+    if (siapes[i]) {
+      const p = resolverProfessorPorSiape(o, nome, siapes[i], erros, avisos)
+      if (p) encontrados.push(p)
+      continue
+    }
     const k = chave(nome)
     const novo = o.novos.professores.get(k)
     if (novo) {
@@ -350,7 +407,7 @@ export async function classificarOferta(trx, periodoId, arquivo, ctx, validarLin
       })
     }
     const turnos = resolverTurnos(o, dados.turno, errosLinha)
-    const professores = resolverProfessores(o, dados.professores, errosLinha, avisos)
+    const professores = resolverProfessores(o, dados.professores, dados.siapes, errosLinha, avisos)
     const disciplina = resolverDisciplina(o, dados, errosLinha, avisos)
     if (errosLinha.length) {
       linhas.push({
@@ -405,6 +462,14 @@ export async function classificarOferta(trx, periodoId, arquivo, ctx, validarLin
     }
 
     const mudancas = []
+    // SIAPE que passa a ser registrado num professor já cadastrado: a primeira linha
+    // dele leva a mudança (e é gravada mesmo que a atribuição não mude).
+    for (const p of professores) {
+      if (p.definirSiape && p.linhaDoSiape === undefined) {
+        p.linhaDoSiape = numero
+        mudancas.push({ campo: `SIAPE de ${p.nome}`, chaveCampo: 'siape', de: '', para: p.siape })
+      }
+    }
     if (existente) {
       if (existente.aulasSemanais !== dados.aulasSemanais)
         mudancas.push({
@@ -592,9 +657,13 @@ export async function gravarOferta(trx, periodoId, arquivo) {
       if (!p.id)
         [p.id] = await trx('professor').insert({
           nome: p.nome,
-          siape: null,
+          siape: p.siape ?? null,
           carga_maxima_semanal: 20,
         })
+      else if (p.definirSiape) {
+        await trx('professor').where({ id: p.id }).update({ siape: p.definirSiape })
+        delete p.definirSiape
+      }
     }
 
     let id = atribuicao.id
