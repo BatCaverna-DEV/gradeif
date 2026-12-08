@@ -105,14 +105,16 @@
                 Validar
               </BButton>
             </BForm>
-            <div v-if="batcaverna" class="border-top mt-3 pt-3">
+            <div v-if="batcaverna?.configurada" class="border-top mt-3 pt-3">
               <div class="d-flex flex-wrap gap-2 align-items-center">
                 <span class="small fw-semibold">Ou traga os diários do Batcaverna</span>
+                <RouterLink :to="{ name: 'batcaverna' }" class="small ms-auto">
+                  Vínculos ({{ batcaverna.turmas.vinculadas }} turma(s))
+                </RouterLink>
                 <BButton
                   variant="outline-primary"
                   size="sm"
-                  class="ms-auto"
-                  :disabled="!!ocupado"
+                  :disabled="!!ocupado || !batcaverna.calendario || !batcaverna.turmas.vinculadas"
                   @click="sincronizar"
                 >
                   <BSpinner v-if="ocupado === 'sincronizar'" small class="me-2" />
@@ -120,9 +122,15 @@
                 </BButton>
               </div>
               <div class="form-text">
-                Cada diário do calendário {{ periodo.nome }} com professor vira uma atribuição
-                (turma, disciplina, professor e aulas por semana). O professor é reconhecido pelo
-                SIAPE. Passa pela mesma prévia antes de gravar.
+                <template v-if="batcaverna.calendario && batcaverna.turmas.vinculadas">
+                  Os diários de {{ batcaverna.calendario.rotulo }} nas turmas vinculadas viram
+                  atribuições (disciplina, professor pelo SIAPE e aulas por semana). Turmas, turnos
+                  e salas não mudam. Passa pela mesma prévia antes de gravar.
+                </template>
+                <template v-else>
+                  Antes, em Vínculos, escolha o calendário do Batcaverna e diga a qual turma do
+                  GradeIF corresponde cada turma de lá.
+                </template>
               </div>
             </div>
           </BCard>
@@ -240,6 +248,7 @@ const TITULOS = {
   disciplinas: 'Disciplinas',
   turmas: 'Turmas',
   atribuicoes: 'Atribuições',
+  batcaverna: 'Batcaverna',
 }
 const tituloDo = (tipo) => TITULOS[tipo] ?? tipo
 
@@ -286,7 +295,7 @@ const sucesso = ref('')
 
 // De onde veio a prévia: 'arquivo' (planilhas enviadas) ou 'batcaverna'.
 const origem = ref('arquivo')
-const batcaverna = ref(false)
+const batcaverna = ref(null) // situação: configurada, calendário e vínculos
 
 // A prévia vale para os arquivos e o destino que a geraram; trocou, some.
 watch([selecionados, destinoId], () => {
@@ -296,9 +305,9 @@ watch([selecionados, destinoId], () => {
 
 async function carregarSituacaoBatcaverna() {
   try {
-    batcaverna.value = (await http.get(`${base.value}/batcaverna`)).configurada
+    batcaverna.value = await http.get(`/periodos/${periodo.value.id}/batcaverna`)
   } catch {
-    batcaverna.value = false
+    batcaverna.value = null
   }
 }
 
@@ -343,7 +352,9 @@ async function sincronizar() {
   sucesso.value = ''
   previa.value = null
   try {
-    previa.value = await http.post(`${base.value}/batcaverna/previa${sufixoDestino.value}`)
+    previa.value = await http.post(
+      `/periodos/${periodo.value.id}/batcaverna/previa${sufixoDestino.value}`
+    )
   } catch (e) {
     erro.value = mensagemDeErro(e)
   } finally {
@@ -377,7 +388,9 @@ async function confirmar() {
     // Do Batcaverna, o servidor busca os diários de novo e refaz a prévia antes de gravar.
     const r =
       origem.value === 'batcaverna'
-        ? await http.post(`${base.value}/batcaverna${sufixoDestino.value}`)
+        ? await http.post(
+            `/periodos/${periodo.value.id}/batcaverna/sincronizar${sufixoDestino.value}`
+          )
         : await http.enviar(`${base.value}${sufixoDestino.value}`, 'arquivos', listaArquivos.value)
     const criadas = r.arquivos.reduce((s, a) => s + a.resumo.criar, 0)
     const atualizadas = r.arquivos.reduce((s, a) => s + a.resumo.atualizar, 0)
@@ -388,6 +401,7 @@ async function confirmar() {
     selecionados.value = null
     previa.value = null
     await carregarHistorico()
+    if (origem.value === 'batcaverna') carregarSituacaoBatcaverna()
   } catch (e) {
     // 409/400 trazem a prévia refeita no servidor: mostra o que mudou desde a validação.
     if (e.detalhes?.arquivos) previa.value = e.detalhes

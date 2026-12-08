@@ -8,6 +8,7 @@ const TABELAS = [
   'aula',
   'versao_grade',
   'importacao',
+  'vinculo_batcaverna',
   'usuario',
   'restricao_config',
   'indisponibilidade',

@@ -78,7 +78,7 @@ function siglaUnica(base, usadas) {
 }
 
 // Blocos de 2 aulas quando há pelo menos 2 (aulas geminadas são a regra).
-const blocoPadrao = (aulas) => (aulas >= 2 ? 2 : 1)
+export const blocoPadrao = (aulas) => (aulas >= 2 ? 2 : 1)
 
 export const chaveOferta = (turma, curso, periodoCurso) =>
   [turma, curso, periodoCurso ?? ''].map(chave).join('|')
@@ -90,7 +90,7 @@ function lista(mapa, k, item) {
   mapa.get(k).push(item)
 }
 
-async function carregar(trx, periodoId, ctx) {
+export async function carregar(trx, periodoId, ctx) {
   const periodo = await trx('periodo_letivo').where({ id: periodoId }).first('nome')
   const [professores, disciplinas, turmas, atribuicoes, vinculos] = await Promise.all([
     trx('professor').select('id', 'nome', 'siape'),
@@ -263,7 +263,7 @@ function resolverTurma(o, dados, turnosDaLinha, avisos, numero) {
   return turma
 }
 
-function resolverDisciplina(o, dados, erros, avisos) {
+export function resolverDisciplina(o, dados, erros, avisos) {
   if (dados.sigla) {
     const porSigla = o.disciplinasPorSigla.get(chave(dados.sigla))
     if (porSigla) return porSigla
@@ -339,7 +339,7 @@ function resolverProfessorPorSiape(o, nome, siape, erros, avisos) {
   return p
 }
 
-function resolverProfessores(o, nomes, siapes, erros, avisos) {
+export function resolverProfessores(o, nomes, siapes, erros, avisos) {
   const encontrados = []
   for (const [i, nome] of nomes.entries()) {
     if (siapes[i]) {
@@ -681,12 +681,15 @@ export async function gravarOferta(trx, periodoId, arquivo) {
       })
     }
     await trx('atribuicao_professor').where({ atribuicao_id: id }).delete()
-    await trx('atribuicao_professor').insert(
-      [...new Set(professores.map((p) => p.id))].map((professorId) => ({
-        atribuicao_id: id,
-        professor_id: professorId,
-      }))
-    )
+    // Sem professor só na sincronização (atribuição que já não tinha e continua sem).
+    if (professores.length) {
+      await trx('atribuicao_professor').insert(
+        [...new Set(professores.map((p) => p.id))].map((professorId) => ({
+          atribuicao_id: id,
+          professor_id: professorId,
+        }))
+      )
+    }
   }
 }
 
@@ -807,8 +810,10 @@ export async function gravarNoHorario(trx, periodoId, versaoId, arquivo) {
         grupo_paralelo: base?.grupo_paralelo ?? null,
       })
     }
-    await trx('atribuicao_professor').insert(
-      professoresIds.map((professorId) => ({ atribuicao_id: id, professor_id: professorId }))
-    )
+    if (professoresIds.length) {
+      await trx('atribuicao_professor').insert(
+        professoresIds.map((professorId) => ({ atribuicao_id: id, professor_id: professorId }))
+      )
+    }
   }
 }

@@ -10,9 +10,9 @@ Este documento diz o que já foi feito, o que falta e como continuar.
 
 As rotas de leitura do BatCaverna estão prontas no
 [PR #15](https://github.com/BatCaverna-DEV/batcaverna/pull/15) (ainda não mesclado nem
-publicado). No GradeIF já existe uma primeira gravação (etapa 4), feita antes dos
-vínculos e por isso **ainda não deve ser usada com dados reais**: falta a etapa 3
-(vínculos) e as regras de conflito. Ver "GradeIF — o que já existe".
+publicado). No GradeIF, a sincronização pelos vínculos (etapas 3 e 4, com as regras de
+conflito) está no PR `feat/sincronia-vinculos`; falta publicar o BatCaverna e testar com
+os dados de produção.
 
 ## Decisões tomadas
 
@@ -63,29 +63,40 @@ Respostas: 401 sem token ou com token errado; 503 sem `INTEGRACAO_TOKEN` configu
 Testado localmente numa cópia do banco (`batcaverna_verif`, já apagada): calendário
 2026.2 com 7 cursos, 34 turmas e 146 diários (45 com professor), 45 professores.
 
-### GradeIF — o que já existe (PR #22 e o PR deste documento)
+### GradeIF — sincronização pelos vínculos (PR `feat/sincronia-vinculos`)
 
-Feito em 08/12/2026, pulando as etapas 2 e 3. Consome as rotas `/v1` acima.
+O PR #22 fez uma primeira gravação sem vínculos (achava o calendário pelo nome, criava
+turmas novas, mudava turnos e sobrescrevia atribuições com vários professores). Este PR
+a substitui pelo que está abaixo.
 
 | Arquivo | O que é |
 |---|---|
-| `backend/src/integracao/batcaverna.js` | Cliente (`BATCAVERNA_URL`, `BATCAVERNA_TOKEN`, tempo limite, 401/503/404/rede) e conversão da oferta do BatCaverna em linhas da planilha de oferta |
-| `backend/src/servicos/importacoes.js`, `rotas/importacoes.js` | `GET/POST /api/periodos/:id/importacoes/batcaverna[/previa]`: prévia e confirmação pelo caminho da oferta (histórico, horário de destino, "rever") |
-| `backend/src/importacao/oferta.js`, `planilhas.js` | Coluna opcional SIAPE na oferta: professor pelo SIAPE, senão pelo nome (o SIAPE é registrado) |
-| `frontend/src/views/ImportacaoView.vue` | Botão "Sincronizar com o Batcaverna" e a mesma prévia da planilha |
-| `backend/test/batcaverna.test.js` | Testes da conversão e da gravação |
+| `backend/src/integracao/batcaverna.js` | Cliente da API `/v1` (`BATCAVERNA_URL`, `BATCAVERNA_TOKEN`, tempo limite, 401/503/404/rede) |
+| `backend/src/integracao/sincronia.js` | Sugestão de turmas, classificação dos diários com as regras de conflito, prévia e gravação |
+| `backend/src/servicos/batcaverna.js`, `rotas/batcaverna.js` | `/api/periodos/:id/batcaverna`: situação, `calendarios`, `calendario` (PUT), `turmas` (GET/PUT), `previa`, `sincronizar` |
+| `backend/src/db/migrations/20261208000015_vinculo_batcaverna.js` | Tabela `vinculo_batcaverna` e o tipo `batcaverna` no histórico de importações |
+| `frontend/src/views/BatcavernaView.vue` | Tela "Vínculos com o Batcaverna": calendário e turmas (sugestão, "ignorar") |
+| `frontend/src/views/ImportacaoView.vue` | Botão "Sincronizar com o Batcaverna", liberado depois dos vínculos; mesma prévia da planilha |
+| `backend/test/batcaverna.test.js` | Sugestões, vínculos e regras de conflito |
 
-Como está hoje, e o que contraria as decisões deste documento:
+Como funciona:
 
-- O calendário é achado pelo nome do período (ano e semestre), e não ligado pelo gestor.
-- A turma é casada pelo código do BatCaverna + curso + série; como os códigos não batem
-  com os do GradeIF, **cria turmas novas** em vez de usar as existentes.
-- O turno da turma é deduzido do fim do código e **altera** turmas existentes.
-- Atribuição com vários professores é sobrescrita pelo professor do diário.
-- Diário sem professor fica de fora (a atribuição do GradeIF não muda), com aviso.
-- Códigos de turma repetidos no mesmo curso se misturam (o UUID não é usado).
+- O gestor escolhe o calendário (pelo UUID). Trocar o calendário desfaz os vínculos de turma.
+- Cada turma do BatCaverna é ligada a uma turma do GradeIF, ignorada ou deixada sem
+  decisão (fica de fora). Códigos repetidos não atrapalham: o vínculo é pelo UUID.
+- Sugestão: mesmo nome (descrição de lá = código daqui); senão a mesma série (do fim do
+  código do SUAP ou da descrição) e, nesta ordem, sigla em comum, mesmo curso ou curso de
+  nome parecido. Só sugere quando há uma candidata.
+- A sincronização nunca cria nem altera turmas. Cada disciplina de uma turma vinculada
+  vira ou atualiza uma atribuição; vários diários da mesma disciplina viram uma só.
+- O professor é achado pelo SIAPE; sem SIAPE igual, pelo nome (e o SIAPE é registrado).
+- Aulas geminadas: as do GradeIF; só diminuem se passarem das aulas por semana.
+- Diário sem aulas por semana fica de fora, com aviso.
 
-A etapa 3 corrige isso: a gravação passa a usar só turmas vinculadas.
+Tabela `vinculo_batcaverna`: `periodo_id`, `tipo` (`calendario` ou `turma`),
+`externo_id` (UUID), `rotulo`, `turma_id`, `ignorado`, `sincronizado_em`; única por
+(`tipo`, `externo_id`, `periodo_id`). Professor não precisa de vínculo (o SIAPE basta) e
+diário não precisa (a chave é turma + disciplina).
 
 ## Falta
 
@@ -111,38 +122,38 @@ Nada é gravado nesta etapa; serve para ver como os dados reais se casam.
       e no `.env.example` do backend.
 - [x] Cliente HTTP no servidor (tempo limite, mensagem clara para 401/503/rede fora):
       está em `backend/src/integracao/batcaverna.js`.
-- [ ] Exemplo de resposta anonimizado em `backend/test/fixtures/batcaverna/`, no formato
+- [ ] (Dispensado: os testes simulam a API.) Exemplo de resposta anonimizado em `backend/test/fixtures/batcaverna/`, no formato
       do `INTEGRACAO.md`, para os testes não dependerem do BatCaverna rodando.
-- [ ] Correspondência (`correspondencia.js`), usando `chave()`/`normalizar()` de
+- [x] Correspondência (em `integracao/sincronia.js`), usando `chave()`/`normalizar()` de
       `importacao/texto.js`:
   - professor: SIAPE; sem SIAPE igual, nome normalizado (e propor corrigir o SIAPE);
   - turma: sugestão por curso + série/período + turno, a partir de `codigo` e `descricao`;
   - diário → atribuição: nome da disciplina normalizado, dentro da turma correspondente.
-- [ ] Rotas do GradeIF só para gestor: listar calendários e montar a prévia de um calendário.
-- [ ] Tela em Dados, "Dados do BatCaverna": escolher o calendário e ver turmas, diários
+- [x] Rotas do GradeIF só para gestor: listar calendários e montar a prévia de um calendário.
+- [ ] (Em parte: a tela de vínculos mostra as turmas e diários, e a prévia mostra conflitos.) Tela em Dados, "Dados do BatCaverna": escolher o calendário e ver turmas, diários
       e professores com o que casou, o que ficou sem par e os conflitos.
-- [ ] Testes com o exemplo de resposta.
+- [x] Testes (com a API simulada).
 
 ### 3. GradeIF — vínculos (um PR)
 
-- [ ] Migração da tabela `vinculo_batcaverna`: `tipo` (periodo, turma, diario, professor),
+- [x] Migração da tabela `vinculo_batcaverna` (ficou só `calendario` e `turma`; ver acima): `tipo` (periodo, turma, diario, professor),
       `externo_id` (UUID do BatCaverna), `local_id`, `periodo_id`, `ignorado`,
       `sincronizado_em`; único por (`tipo`, `externo_id`, `periodo_id`).
-- [ ] Tela para ligar o calendário ao período e confirmar as turmas sugeridas, com
+- [x] Tela para ligar o calendário ao período e confirmar as turmas sugeridas, com
       opção "ignorar".
-- [ ] A prévia passa a usar os vínculos salvos antes das sugestões.
+- [x] A prévia usa só os vínculos salvos (as sugestões só aparecem na tela de vínculos).
 
 ### 4. GradeIF — gravação (um PR)
 
-- [ ] Transformar a oferta do BatCaverna em linhas no formato da planilha de oferta e
+- [x] Transformar a oferta do BatCaverna em linhas no formato da planilha de oferta e
       reaproveitar `classificarOferta` / `gravarOferta` (`backend/src/importacao/oferta.js`),
       a prévia/confirmação (`previa.js`, `gravacao.js`), o histórico (`importacao`) e a
       marcação "rever" (`impacto.js`). Verificar no início se o reaproveitamento cabe;
       se não couber, escrever um gravador próprio com as mesmas garantias.
-- [ ] Destino: a oferta do período (`versao_id` nulo) ou um horário não publicado, como
+- [x] Destino: a oferta do período (`versao_id` nulo) ou um horário não publicado, como
       na importação (`horarioDeDestino` em `servicos/importacoes.js`).
-- [ ] Regras de conflito (abaixo).
-- [ ] Testes de banco (`*.banco.test.js`).
+- [x] Regras de conflito (abaixo).
+- [x] Testes de banco (`backend/test/batcaverna.test.js`).
 
 ### 5. Opcional, depois
 
@@ -161,6 +172,7 @@ Nada é gravado nesta etapa; serve para ver como os dados reais se casam.
 | Turnos, número de alunos, salas, aulas geminadas, grupo paralelo | Só o GradeIF; a sincronização não toca |
 | Atribuição que só existe no GradeIF | Nunca apagada automaticamente; aparece listada |
 | Registro inativo no BatCaverna | Mostrado como desativado; o gestor decide |
+| Turma do GradeIF | Só muda no GradeIF; a sincronização usa a turma vinculada como está |
 
 ## Correspondência entre os sistemas
 
@@ -192,8 +204,8 @@ Vistos na cópia local (calendário 2026.2); a produção pode estar diferente.
 1. Ver se o PR #15 foi mesclado e publicado:
    `git -C D:\Github\batcaverna log --oneline -3 origin/main` e, na VPS, o `curl` da seção 1.
 2. Abrir este documento e seguir a próxima caixa não marcada.
-3. A etapa de leitura do GradeIF pode começar antes da publicação, usando o exemplo de
-   resposta em `backend/test/fixtures/batcaverna/`.
+3. Com o BatCaverna publicado: em Importação → Vínculos, ligar o calendário e as turmas de
+   2027.1 e conferir a prévia antes de gravar.
 4. Para testar contra um BatCaverna local: copiar o banco para `batcaverna_verif`
    (`mysqldump batcaverna | mysql batcaverna_verif`), alinhar o esquema com
    `DB_NAME=batcaverna_verif node config/gerador.js --alter` em `batcaverna-back`, e subir
