@@ -24,9 +24,10 @@ const esquema = z.object({
   GESTOR_SENHA: z.string().min(6).default('trocar123'),
   // Pasta do build do Vue (frontend/dist) para a API servir a interface. Opcional.
   FRONTEND_DIST: z.string().optional(),
-  // Sincronização com o Batcaverna (diários → atribuições). Sem os dois, fica desligada.
+  // Sincronização com o Batcaverna (diários → atribuições), pela API /integracao/v1
+  // dele. BATCAVERNA_TOKEN = INTEGRACAO_TOKEN de lá. Sem os dois, fica desligada.
   BATCAVERNA_URL: z.preprocess((v) => v || undefined, z.string().url().optional()),
-  BATCAVERNA_CHAVE: z.preprocess((v) => v || undefined, z.string().min(8).optional()),
+  BATCAVERNA_TOKEN: z.preprocess((v) => v || undefined, z.string().min(8).optional()),
 })
 
 const resultado = esquema.safeParse(process.env)

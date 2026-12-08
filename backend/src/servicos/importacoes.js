@@ -4,7 +4,7 @@ import { ErroConflito, ErroNaoEncontrado } from '../erros.js'
 import { gerarPrevia, lerArquivos } from '../importacao/previa.js'
 import { confirmarImportacao, semIds } from '../importacao/gravacao.js'
 import {
-  buscarDiarios,
+  buscarOferta,
   configurada as batcavernaConfigurada,
   diariosParaOferta,
 } from '../integracao/batcaverna.js'
@@ -51,7 +51,7 @@ async function lerDoBatcaverna(periodoId) {
   const periodo = await db('periodo_letivo').where({ id: periodoId }).first('id', 'nome')
   if (!periodo) throw new ErroNaoEncontrado('Período letivo não encontrado')
   const turnos = await db('turno').where({ periodo_id: periodoId }).pluck('nome')
-  const resposta = await buscarDiarios(periodo.nome)
+  const resposta = await buscarOferta(periodo.nome)
   const { leitura, avisos } = diariosParaOferta(resposta, { periodo: periodo.nome, turnos })
   return [{ arquivo: `Batcaverna · ${periodo.nome}`, leitura, avisos }]
 }
