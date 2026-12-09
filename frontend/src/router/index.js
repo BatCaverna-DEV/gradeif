@@ -45,6 +45,12 @@ const routes = [
         meta: { titulo: 'Importação', perfis: GESTOR },
       },
       {
+        path: 'batcaverna',
+        name: 'batcaverna',
+        component: () => import('@/views/BatcavernaView.vue'),
+        meta: { titulo: 'Vínculos com o Batcaverna', perfis: GESTOR },
+      },
+      {
         path: 'dados',
         name: 'dados',
         component: () => import('@/views/DadosView.vue'),

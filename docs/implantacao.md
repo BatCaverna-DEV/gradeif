@@ -63,7 +63,7 @@ BATCAVERNA_URL=http://localhost:3003
 BATCAVERNA_TOKEN=gere-com-openssl-rand-hex-32
 ```
 
-A chamada parte do servidor do GradeIF, nunca do navegador, então o token não chega à interface. O período do GradeIF busca o calendário de mesmo ano e semestre no Batcaverna (período `2027.1` → ano 2027, semestre 1) e lê a oferta dele pela rota `/integracao/v1/calendarios/:id/oferta`. Sem as duas variáveis, o botão não aparece.
+A chamada parte do servidor do GradeIF, nunca do navegador, então o token não chega à interface. Antes de sincronizar, o gestor liga o período a um calendário do Batcaverna e cada turma de lá a uma turma do GradeIF (Importação → Vínculos; ver `docs/sincronia.md`). Sem as duas variáveis, o botão não aparece. A migração `20261208000015_vinculo_batcaverna` cria a tabela dos vínculos (`npm run migrate`).
 
 ```bash
 npm run migrate && npm run seed

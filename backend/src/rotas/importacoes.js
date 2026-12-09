@@ -67,40 +67,6 @@ rotasDoPeriodo.post(
   }
 )
 
-// ---------- Sincronização com o Batcaverna ----------
-//   GET  .../importacoes/batcaverna          { configurada }
-//   POST .../importacoes/batcaverna/previa   prévia dos diários como atribuições
-//   POST .../importacoes/batcaverna          confirma (busca os diários de novo)
-rotasDoPeriodo.get('/batcaverna', validar({ params: PeriodoParams }), (_req, res) => {
-  res.json(servico.situacaoBatcaverna())
-})
-
-rotasDoPeriodo.post(
-  '/batcaverna/previa',
-  validar({ params: PeriodoParams, query: DestinoQuery }),
-  async (req, res) => {
-    res.json(
-      await servico.previaBatcaverna(req.params.periodoId, {
-        versaoId: req.validatedQuery.versao ?? null,
-      })
-    )
-  }
-)
-
-rotasDoPeriodo.post(
-  '/batcaverna',
-  validar({ params: PeriodoParams, query: DestinoQuery }),
-  exigirEditorDoHorario((req) => req.validatedQuery.versao ?? null),
-  async (req, res) => {
-    const resultado = await servico.confirmarBatcaverna(
-      req.params.periodoId,
-      req.session.usuario.id,
-      { versaoId: req.validatedQuery.versao ?? null }
-    )
-    res.status(201).json(resultado)
-  }
-)
-
 rotasDoPeriodo.get('/', validar({ params: PeriodoParams }), async (req, res) => {
   res.json(await servico.historico(req.params.periodoId))
 })

@@ -32,7 +32,7 @@ export async function lerArquivos(arquivos) {
   )
 }
 
-function resumir(linhas) {
+export function resumir(linhas) {
   const resumo = { total: linhas.length, criar: 0, atualizar: 0, inalterada: 0, rejeitar: 0 }
   for (const l of linhas) resumo[l.situacao]++
   return resumo
@@ -69,8 +69,6 @@ function prepararArquivo(lido) {
     tipo,
     colunasIgnoradas: mapa.ignoradas,
     brutas: extrairLinhas(leitura, mapa.indices),
-    // Avisos de quem montou as linhas (ex.: diários do Batcaverna deixados de fora).
-    avisosDaOrigem: lido.avisos ?? [],
   }
 }
 
@@ -153,7 +151,7 @@ export async function gerarPrevia(trx, periodoId, lidos, { versao = null } = {})
     if (arquivo.tipo === 'oferta') {
       const r = await classificarOferta(trx, periodoId, arquivo, ctx, validarLinha)
       arquivo.linhas = r.linhas
-      arquivo.avisos = [...arquivo.avisosDaOrigem, ...r.avisos]
+      arquivo.avisos = r.avisos
       arquivo.resumo = resumir(arquivo.linhas)
       delete arquivo.brutas
       continue
@@ -162,10 +160,7 @@ export async function gerarPrevia(trx, periodoId, lidos, { versao = null } = {})
     arquivo.resumo = resumir(arquivo.linhas)
     delete arquivo.brutas
   }
-  for (const arquivo of arquivos) {
-    delete arquivo.brutas
-    delete arquivo.avisosDaOrigem
-  }
+  for (const arquivo of arquivos) delete arquivo.brutas
 
   const impacto = await calcularImpacto(
     trx,
