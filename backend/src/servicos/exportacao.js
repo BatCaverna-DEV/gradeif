@@ -91,20 +91,36 @@ const daVisao = (tipo, id) => (a) => {
 
 // ---------- PDF ----------
 // Visual: cabeçalho com a marca do IF, nome do recurso em destaque, período, turno e
-// a versão (publicada ou não) num selo; grade com linhas finas, sem fundo colorido e
-// com texto preto, para imprimir em impressora preto e branco.
+// a versão (publicada ou não) num selo; grade em "ladrilhos" separados por espaço
+// branco. As aulas ficam sem cor: fundo cinza neutro e texto preto, para imprimir bem
+// em impressora preto e branco; tempo vago fica num cinza mais claro.
 
-const PRETO = '#000000'
-const LINHA = 0.6 // linhas internas da grade
-const LINHA_FORTE = 1.2 // contorno e linha abaixo dos dias
+const COR = {
+  tinta: '#000000',
+  suave: '#52606d',
+  fraco: '#7b8794',
+  filete: '#cbd2d9',
+  vazio: '#f5f6f8',
+  aula: '#e4e7eb',
+  verde: '#1f5e22',
+  aviso: '#a8410f',
+  alerta: '#000000',
+  alertaFundo: '#e4e7eb',
+}
+const VAO = 2.5 // espaço branco entre os ladrilhos
 const ROTULO_INSTITUICAO = 'INSTITUTO FEDERAL DO MARANHÃO · CAMPUS COELHO NETO'
+
+// Fundo e texto das aulas: o mesmo para todas as disciplinas, sem cor.
+function coresDasDisciplinas(aulas) {
+  return new Map(aulas.map((a) => [a.disciplina, [COR.aula, COR.tinta]]))
+}
 
 const situacaoDa = (versao) =>
   versao.publicada ? 'versão publicada' : 'versão de trabalho, não publicada'
 
 // Selo da versão, à direita do cabeçalho: borda contínua se publicada, tracejada se não.
 function seloDaVersao(versao) {
-  const cor = PRETO
+  const cor = versao.publicada ? COR.verde : COR.aviso
   return {
     width: 'auto',
     table: {
@@ -112,7 +128,7 @@ function seloDaVersao(versao) {
         [
           {
             stack: [
-              { text: versao.nome, bold: true, fontSize: 9, color: PRETO },
+              { text: versao.nome, bold: true, fontSize: 9, color: COR.tinta },
               {
                 text: versao.publicada ? 'PUBLICADA' : 'NÃO PUBLICADA',
                 fontSize: 6.5,
@@ -159,11 +175,11 @@ function cabecalhoDaPagina(
                 text: ROTULO_INSTITUICAO,
                 fontSize: 7,
                 bold: true,
-                color: PRETO,
+                color: COR.verde,
                 characterSpacing: 0.8,
               },
-              { text: titulo, fontSize: 21, bold: true, color: PRETO, tocItem },
-              { text: contexto, fontSize: 9.5, color: PRETO },
+              { text: titulo, fontSize: 21, bold: true, color: COR.tinta, tocItem },
+              { text: contexto, fontSize: 9.5, color: COR.suave },
             ],
             margin: [10, 0, 0, 0],
           },
@@ -173,7 +189,7 @@ function cabecalhoDaPagina(
       },
       {
         canvas: [
-          { type: 'line', x1: 0, y1: 0, x2: largura, y2: 0, lineWidth: 0.6, lineColor: PRETO },
+          { type: 'line', x1: 0, y1: 0, x2: largura, y2: 0, lineWidth: 0.6, lineColor: COR.filete },
         ],
         margin: [0, 7, 0, 0],
       },
@@ -189,10 +205,9 @@ const celulaDoDia = (d, tamanho) => ({
   text: DIAS[d].toUpperCase(),
   bold: true,
   fontSize: tamanho,
-  color: PRETO,
+  color: COR.tinta,
   characterSpacing: 0.8,
   alignment: 'center',
-  verticalAlignment: 'middle',
 })
 
 const nomesProfessores = (a) => a.professores.map((p) => p.nome).join(', ') || 'sem professor'
@@ -205,8 +220,8 @@ function linhasDaAula(tipo, a) {
   return [a.sigla, a.turma, nomesCurtos(a)]
 }
 
-// Legenda das siglas (professor e sala): sigla e nome da disciplina, em colunas.
-function legendaDasDisciplinas(aulas) {
+// Legenda das siglas (professor e sala): sigla colorida e nome da disciplina, em colunas.
+function legendaDasDisciplinas(aulas, cores) {
   const itens = [...new Map(aulas.map((a) => [a.disciplina, a.sigla]))]
     .map(([disciplina, sigla]) => ({ disciplina, sigla }))
     .sort((x, y) => x.sigla.localeCompare(y.sigla))
@@ -221,7 +236,11 @@ function legendaDasDisciplinas(aulas) {
         linha.push('', '')
         continue
       }
-      linha.push({ text: item.sigla, bold: true }, { text: item.disciplina })
+      const [fundo, texto] = cores.get(item.disciplina)
+      linha.push(
+        { text: item.sigla, bold: true, color: texto, fillColor: fundo, alignment: 'center' },
+        { text: item.disciplina, color: COR.suave }
+      )
     }
     corpo.push(linha)
   }
@@ -233,12 +252,14 @@ function legendaDasDisciplinas(aulas) {
         body: corpo,
       },
       layout: {
-        hLineWidth: () => 0,
-        vLineWidth: () => 0,
+        hLineWidth: () => 2,
+        vLineWidth: (i) => (i % 2 === 0 ? 8 : 4),
+        hLineColor: () => '#ffffff',
+        vLineColor: () => '#ffffff',
         paddingTop: () => 1.5,
         paddingBottom: () => 1.5,
-        paddingLeft: () => 0,
-        paddingRight: (i) => (i % 2 === 0 ? 4 : 12),
+        paddingLeft: () => 3,
+        paddingRight: () => 3,
       },
       fontSize: 7.5,
       margin: [0, 6, 0, 0],
@@ -250,6 +271,7 @@ function legendaDasDisciplinas(aulas) {
 function tabelaDaGrade(dados, tipo, recurso, { alturaUtil, legenda }) {
   const { gradeHoraria } = dados
   const aulas = dados.aulas.filter(daVisao(tipo, recurso.id))
+  const cores = coresDasDisciplinas(aulas)
   const horario = new Map(gradeHoraria.horarios.map((h) => [h.id, h]))
   const porCelula = new Map()
   // Só os turnos em que há aula; sem aula, os permitidos da turma.
@@ -289,7 +311,7 @@ function tabelaDaGrade(dados, tipo, recurso, { alturaUtil, legenda }) {
   let porTempo = (livre - excedente(21)) / Math.max(tempos, 1)
   const compacto = porTempo < 30
   if (compacto) porTempo = (livre - excedente(10.5)) / Math.max(tempos, 1)
-  const espacoInterno = (compacto ? 3.5 : 6.5) + LINHA
+  const espacoInterno = (compacto ? 3.5 : 6.5) + VAO
   const minimo = Math.floor(Math.max(compacto ? 10 : 20, Math.min(56, porTempo - espacoInterno)))
 
   const corpo = [[{ text: '' }, ...dias.map((d) => celulaDoDia(d, 8))]]
@@ -301,8 +323,8 @@ function tabelaDaGrade(dados, tipo, recurso, { alturaUtil, legenda }) {
     corpo.push([
       {
         text: [
-          { text: turno.nome.toUpperCase(), bold: true, color: PRETO, characterSpacing: 0.8 },
-          { text: faixa, color: PRETO },
+          { text: turno.nome.toUpperCase(), bold: true, color: COR.verde, characterSpacing: 0.8 },
+          { text: faixa, color: COR.fraco },
         ],
         fontSize: 7,
         colSpan: dias.length + 1,
@@ -315,28 +337,29 @@ function tabelaDaGrade(dados, tipo, recurso, { alturaUtil, legenda }) {
         compacto
           ? {
               text: [
-                { text: `${tempo.ordem}º `, bold: true, fontSize: 8.5, color: PRETO },
-                { text: tempo.horaInicio, fontSize: 6.5, color: PRETO },
+                { text: `${tempo.ordem}º `, bold: true, fontSize: 8.5, color: COR.tinta },
+                { text: tempo.horaInicio, fontSize: 6.5, color: COR.fraco },
               ],
             }
           : {
               stack: [
-                { text: `${tempo.ordem}º`, bold: true, fontSize: 10, color: PRETO },
-                { text: `${tempo.horaInicio}–${tempo.horaFim}`, fontSize: 6.5, color: PRETO },
+                { text: `${tempo.ordem}º`, bold: true, fontSize: 10, color: COR.tinta },
+                { text: `${tempo.horaInicio}–${tempo.horaFim}`, fontSize: 6.5, color: COR.fraco },
               ],
             },
         ...dias.map((d) => {
           const cel = porCelula.get(`${turno.id}|${d}|${tempo.ordem}`) ?? []
-          if (!cel.length) return ''
+          if (!cel.length) return { text: '', fillColor: COR.vazio }
           const sobreposicao = cel.length > 1
           const blocos = cel.map((a, k) => {
             const [destaque, complemento, baixo] = linhasDaAula(tipo, a)
+            const [, corTexto] = cores.get(a.disciplina)
             if (compacto)
               return {
                 text: [
-                  { text: destaque, bold: true },
-                  complemento ? { text: `  ${complemento}`, bold: true, color: PRETO } : '',
-                  { text: `  ·  ${baixo}`, color: PRETO, fontSize: 6.5 },
+                  { text: destaque, bold: true, color: corTexto },
+                  complemento ? { text: `  ${complemento}`, bold: true, color: COR.tinta } : '',
+                  { text: `  ·  ${baixo}`, color: COR.tinta, fontSize: 6.5 },
                 ],
                 fontSize: 7.5,
                 margin: [0, k ? 1.5 : 0, 0, 0],
@@ -345,12 +368,12 @@ function tabelaDaGrade(dados, tipo, recurso, { alturaUtil, legenda }) {
               stack: [
                 {
                   text: [
-                    { text: destaque, bold: true },
-                    complemento ? { text: `  ${complemento}`, bold: true, color: PRETO } : '',
+                    { text: destaque, bold: true, color: corTexto },
+                    complemento ? { text: `  ${complemento}`, bold: true, color: COR.tinta } : '',
                   ],
                   fontSize: 8.5,
                 },
-                { text: baixo, fontSize: 7, color: PRETO },
+                { text: baixo, fontSize: 7, color: COR.tinta },
               ],
               margin: [0, k ? 3 : 0, 0, 0],
             }
@@ -362,13 +385,14 @@ function tabelaDaGrade(dados, tipo, recurso, { alturaUtil, legenda }) {
                     text: `SOBREPOSIÇÃO · ${cel.length} AULAS`,
                     bold: true,
                     fontSize: 6,
-                    color: PRETO,
+                    color: COR.alerta,
                     characterSpacing: 0.4,
                     margin: [0, 0, 0, 1.5],
                   },
                   ...blocos,
                 ]
               : blocos,
+            fillColor: sobreposicao ? COR.alertaFundo : cores.get(cel[0].disciplina)[0],
           }
         }),
       ])
@@ -386,10 +410,14 @@ function tabelaDaGrade(dados, tipo, recurso, { alturaUtil, legenda }) {
         body: corpo,
       },
       layout: {
-        hLineWidth: (i) => (i === 0 || i === 1 || i === corpo.length ? LINHA_FORTE : LINHA),
-        vLineWidth: (i, no) => (i === 0 || i === no.table.widths.length ? LINHA_FORTE : LINHA),
-        hLineColor: () => PRETO,
-        vLineColor: () => PRETO,
+        hLineWidth: (i) => {
+          if (i === 0 || i === corpo.length) return 0
+          if (i === 1) return 1.4
+          return VAO
+        },
+        vLineWidth: (i, no) => (i === 0 || i === no.table.widths.length ? 0 : VAO),
+        hLineColor: (i) => (i === 1 ? COR.verde : '#ffffff'),
+        vLineColor: () => '#ffffff',
         paddingLeft: () => 4,
         paddingRight: () => 4,
         paddingTop: (i) => (tipos[i] === 'turno' ? 6 : compacto ? 2 : 3.5),
@@ -397,6 +425,7 @@ function tabelaDaGrade(dados, tipo, recurso, { alturaUtil, legenda }) {
       },
     },
     aulas,
+    cores,
   }
 }
 
@@ -489,6 +518,7 @@ export const orientacaoDaTurma = (turnos) => (turnos.length <= 1 ? 'landscape' :
 function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
   const { gradeHoraria, periodo } = dados
   const aulas = dados.aulas.filter(daVisao('turma', turma.id))
+  const cores = coresDasDisciplinas(aulas)
   const horario = new Map(gradeHoraria.horarios.map((h) => [h.id, h]))
   const turnos = turnosDaTurma(dados, turma, aulas)
   const orientacao = orientacaoDaTurma(turnos)
@@ -520,7 +550,7 @@ function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
   const PAD = 2
   // Os vãos entre os ladrilhos também ocupam altura; a folga evita que o fim vá para
   // outra página.
-  const vaos = 1.4 + totalTempos * LINHA + (variosTurnos ? turnos.length * LINHA : 0)
+  const vaos = 1.4 + totalTempos * VAO + (variosTurnos ? turnos.length * VAO : 0)
   const disponivel =
     pagina.altura -
     topo -
@@ -545,7 +575,7 @@ function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
   const larguraTempo = retrato ? 52 : 60
   const PAD_LADO = 4
   const larguraCelula =
-    (pagina.largura - esquerda - direita - larguraTempo) / dias.length - 2 * PAD_LADO - LINHA
+    (pagina.largura - esquerda - direita - larguraTempo) / dias.length - 2 * PAD_LADO - VAO
   const disciplinaDa = (texto) =>
     tamanhoQueCabe(texto, {
       base: fonte.disciplina,
@@ -572,8 +602,8 @@ function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
       corpo.push([
         {
           text: [
-            { text: turno.nome.toUpperCase(), bold: true, color: PRETO, characterSpacing: 0.8 },
-            { text: faixa, color: PRETO },
+            { text: turno.nome.toUpperCase(), bold: true, color: COR.verde, characterSpacing: 0.8 },
+            { text: faixa, color: COR.fraco },
           ],
           fontSize: 7.5,
           colSpan: dias.length + 1,
@@ -584,13 +614,14 @@ function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
     }
     for (const tempo of turno.tempos) {
       const celulas = dias.map((d) => porCelula.get(`${turno.id}|${d}|${tempo.ordem}`) ?? [])
+      const fundo = (lista) => (lista.length ? cores.get(lista[0].disciplina)[0] : COR.vazio)
       // Linha de cima: tempo e disciplina.
       corpo.push([
         {
           text: `${tempo.ordem}º`,
           bold: true,
           fontSize: fonte.tempo,
-          color: PRETO,
+          color: COR.tinta,
           alignment: 'center',
           verticalAlignment: 'middle',
         },
@@ -599,9 +630,11 @@ function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
           return {
             text: texto,
             bold: true,
+            color: lista.length ? cores.get(lista[0].disciplina)[1] : COR.tinta,
             fontSize: disciplinaDa(texto),
             alignment: 'center',
             verticalAlignment: 'middle',
+            fillColor: fundo(lista),
           }
         }),
       ])
@@ -611,7 +644,7 @@ function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
         {
           text: `${horaCurta(tempo.horaInicio)}–${horaCurta(tempo.horaFim)}`,
           fontSize: fonte.hora,
-          color: PRETO,
+          color: COR.fraco,
           alignment: 'center',
         },
         ...celulas.map((lista) => {
@@ -621,8 +654,9 @@ function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
           return {
             text: texto,
             fontSize: professorDa(texto),
-            color: PRETO,
+            color: COR.tinta,
             alignment: 'center',
+            fillColor: fundo(lista),
           }
         }),
       ])
@@ -662,13 +696,14 @@ function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
         },
         layout: {
           hLineWidth: (i) => {
-            if (i === 0 || i === 1 || i === ultima) return LINHA_FORTE
+            if (i === 0 || i === ultima) return 0
+            if (i === 1) return 1.4
             if (tipos[i] === 'professor') return 0 // entre a disciplina e o professor do mesmo tempo
-            return LINHA
+            return VAO
           },
-          vLineWidth: (i, no) => (i === 0 || i === no.table.widths.length ? LINHA_FORTE : LINHA),
-          hLineColor: () => PRETO,
-          vLineColor: () => PRETO,
+          vLineWidth: (i, no) => (i === 0 || i === no.table.widths.length ? 0 : VAO),
+          hLineColor: (i) => (i === 1 ? COR.verde : '#ffffff'),
+          vLineColor: () => '#ffffff',
           paddingLeft: () => PAD_LADO,
           paddingRight: () => PAD_LADO,
           paddingTop: (i) => (tipos[i] === 'professor' ? 0 : tipos[i] === 'turno' ? 6 : PAD),
@@ -687,11 +722,12 @@ function paginaDoRecurso(dados, tipo, recurso, { quebra, sumario }) {
   const alturaUtil = A4.largura - MARGENS[1] - MARGENS[3] - ALTURA_CABECALHO_PAGINA - 8 - 10
   // A legenda depende das aulas: primeiro conta as linhas, depois reserva a altura.
   const aulas = dados.aulas.filter(daVisao(tipo, recurso.id))
-  const { itens, bloco: legenda } = legendaDasDisciplinas(aulas)
-  const { tabela } = tabelaDaGrade(dados, tipo, recurso, {
+  const previa = legendaDasDisciplinas(aulas, coresDasDisciplinas(aulas))
+  const { tabela, cores } = tabelaDaGrade(dados, tipo, recurso, {
     alturaUtil,
-    legenda: itens ? itens * 13 + 8 : 0,
+    legenda: previa.itens ? previa.itens * 13 + 8 : 0,
   })
+  const { bloco: legenda } = legendaDasDisciplinas(aulas, cores)
   return [
     cabecalhoDaPagina(dados, {
       titulo: jaTemRotulo ? recurso.nome : `${rotulo} ${recurso.nome}`,
@@ -728,7 +764,7 @@ function documento(dados, conteudo, titulo, { orientacao = 'landscape' } = {}) {
               x2: tamanho.width - MARGENS[0] - MARGENS[2],
               y2: 0,
               lineWidth: 0.5,
-              lineColor: PRETO,
+              lineColor: COR.filete,
             },
           ],
         },
@@ -747,10 +783,10 @@ function documento(dados, conteudo, titulo, { orientacao = 'landscape' } = {}) {
       ],
       margin: [MARGENS[0], 8, MARGENS[2], 0],
       fontSize: 7,
-      color: PRETO,
+      color: COR.fraco,
     }),
     content: conteudo,
-    defaultStyle: { font: 'Roboto', fontSize: 9, color: PRETO },
+    defaultStyle: { font: 'Roboto', fontSize: 9, color: COR.tinta },
   }
 }
 
@@ -759,15 +795,16 @@ function capaDoCampus(dados) {
   const { periodo, versao, recursos } = dados
   const numero = (valor, rotulo) => ({
     stack: [
-      { text: String(valor), fontSize: 22, bold: true, color: PRETO },
+      { text: String(valor), fontSize: 22, bold: true, color: COR.tinta },
       {
         text: rotulo.toUpperCase(),
         fontSize: 7,
         bold: true,
-        color: PRETO,
+        color: COR.fraco,
         characterSpacing: 0.8,
       },
     ],
+    fillColor: COR.vazio,
   })
   return [
     {
@@ -779,11 +816,11 @@ function capaDoCampus(dados) {
               text: ROTULO_INSTITUICAO,
               fontSize: 8,
               bold: true,
-              color: PRETO,
+              color: COR.verde,
               characterSpacing: 0.8,
             },
-            { text: `Horário ${periodo.nome}`, fontSize: 34, bold: true, color: PRETO },
-            { text: 'Turmas, professores e salas', fontSize: 12, color: PRETO },
+            { text: `Horário ${periodo.nome}`, fontSize: 34, bold: true, color: COR.tinta },
+            { text: 'Turmas, professores e salas', fontSize: 12, color: COR.suave },
           ],
           margin: [16, 2, 0, 0],
         },
@@ -804,10 +841,9 @@ function capaDoCampus(dados) {
         ],
       },
       layout: {
-        hLineWidth: () => LINHA,
-        vLineWidth: () => LINHA,
-        hLineColor: () => PRETO,
-        vLineColor: () => PRETO,
+        hLineWidth: () => 0,
+        vLineWidth: (i) => (i === 0 || i === 4 ? 0 : 8),
+        vLineColor: () => '#ffffff',
         paddingLeft: () => 12,
         paddingRight: () => 12,
         paddingTop: () => 10,
@@ -823,12 +859,12 @@ function capaDoCampus(dados) {
             text: TITULOS[t].toUpperCase(),
             bold: true,
             fontSize: 8,
-            color: PRETO,
+            color: COR.verde,
             characterSpacing: 0.8,
             margin: [0, 0, 0, 6],
           },
-          textStyle: { fontSize: 8.5, color: PRETO },
-          numberStyle: { fontSize: 8.5, color: PRETO },
+          textStyle: { fontSize: 8.5, color: COR.tinta },
+          numberStyle: { fontSize: 8.5, color: COR.fraco },
         },
       })),
       columnGap: 24,
