@@ -1,4 +1,4 @@
-// Sincronização com o Batcaverna: cada diário vira uma atribuição.
+// Sincronização com o Batcaverna (API /integracao/v1): cada diário vira uma atribuição.
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it, vi } from 'vitest'
 import { env } from '../src/config/env.js'
 import { db, encerrarBanco } from '../src/db/knex.js'
@@ -14,76 +14,131 @@ import { criarPeriodo, limparBanco } from './ajuda/banco.js'
 
 const banco = inject('bancoDisponivel')
 
-const ADS = { id: 'c1', nome: 'Tecnologia em Análise e Desenvolvimento de Sistemas', categoria: 2 }
-const INFO = { id: 'c2', nome: 'Técnico em Informática', categoria: 1 }
+const ANA = { id: 'p1', siape: '1111111', nome: 'Ana Paula e Silva ' }
+const BRUNO = { id: 'p2', siape: '2222222', nome: 'Bruno Costa' }
 
-let n = 0
-const diario = (turma, curso, disciplina, aulasSemana, professor) => ({
-  id: `d${++n}`,
-  disciplina,
-  carga: aulasSemana * 20,
-  aulasSemana,
-  turma: { id: `t-${turma}`, codigo: turma, descricao: '' },
-  curso,
-  professor,
-})
-const ANA = { siape: '1111111', nome: 'Ana Paula e Silva' }
-const BRUNO = { siape: '2222222', nome: 'Bruno Costa' }
+// Resposta de GET /integracao/v1/calendarios/:id/oferta (textos como vêm do banco).
+function oferta() {
+  let n = 0
+  const diario = (turmaId, descricao, aulasSemana, professor, status = 1) => ({
+    id: `d${++n}`,
+    descricao,
+    carga: aulasSemana * 20,
+    aulasSemana,
+    status,
+    turmaId,
+    professor,
+  })
+  return {
+    geradoEm: '2027-01-10T12:00:00.000Z',
+    calendario: { id: 'cal-2027-1', descricao: 'Calendario - 2027.1', ano: 2027, semestre: 1 },
+    cursos: [
+      {
+        id: 'ads',
+        descricao: 'Tecnologia em Análise e Desenvolvimento de Sistemas',
+        categoria: 3,
+        status: 1,
+      },
+      { id: 'inf', descricao: 'Técnico em Informática ', categoria: 1, status: 1 },
+      { id: 'adm', descricao: 'Técnico em Administração', categoria: 2, status: 1 },
+    ],
+    turmas: [
+      {
+        id: 'ads3n',
+        codigo: '20271.1.ADS.CNT.917.3N',
+        descricao: '3º ADS',
+        status: 1,
+        cursoId: 'ads',
+      },
+      {
+        id: 'inf1m',
+        codigo: '20271.1.INF.CNT.1191.1M',
+        descricao: '1º INF',
+        status: 1,
+        cursoId: 'inf',
+      },
+      {
+        id: 'velha',
+        codigo: '20271.1.INF.CNT.1191.2M',
+        descricao: '2º INF',
+        status: 0,
+        cursoId: 'inf',
+      },
+    ],
+    diarios: [
+      diario('ads3n', 'Programação Web', 4, ANA),
+      diario('ads3n', 'Banco  de Dados ', 3, BRUNO),
+      diario('ads3n', 'Optativa Encerrada', 2, BRUNO, 0),
+      diario('inf1m', 'Lógica de Programação', 2, ANA),
+      diario('inf1m', 'Física I', 2, null),
+      diario('velha', 'Química II', 2, BRUNO),
+    ],
+  }
+}
 
-const DIARIOS = () => [
-  diario('20271.1.ADS.CNT.917.3N', ADS, 'Programação Web', 4, ANA),
-  diario('20271.1.ADS.CNT.917.3N', ADS, 'Banco de Dados', 3, BRUNO),
-  diario('20271.1.INF.CNT.1191.1M', INFO, 'Lógica de Programação', 2, ANA),
-  diario('20271.1.INF.CNT.1191.1M', INFO, 'Física I', 2, null),
-]
+const turnosTodos = ['Matutino', 'Vespertino', 'Noturno']
+const comoObjetos = (leitura) =>
+  leitura.linhas.map((l) => Object.fromEntries(leitura.cabecalhos.map((c, i) => [c, l.valores[i]])))
 
-describe('conversão dos diários em linhas de oferta', () => {
+describe('conversão da oferta do Batcaverna em linhas de oferta', () => {
   it('lê série e turno no fim do código da turma', () => {
     expect(lerCodigoDaTurma('20261.1.TDS.CNT.1191.1N')).toEqual({ serie: 1, turno: 'N' })
-    expect(lerCodigoDaTurma('20261.1.ADS.CNT.917.3m')).toEqual({ serie: 3, turno: 'M' })
+    expect(lerCodigoDaTurma(' 20261.1.ADS.CNT.917.3m ')).toEqual({ serie: 3, turno: 'M' })
     expect(lerCodigoDaTurma('Turma A')).toEqual({ serie: null, turno: null })
   })
 
-  it('monta uma planilha de oferta e deixa de fora os diários sem professor', () => {
-    const { leitura, avisos } = diariosParaOferta(
-      { diarios: DIARIOS() },
-      { periodo: '2027.1', turnos: ['Matutino', 'Vespertino', 'Noturno'] }
-    )
+  it('usa só diários ativos de turmas ativas, com textos limpos', () => {
+    const { leitura, avisos } = diariosParaOferta(oferta(), {
+      periodo: '2027.1',
+      turnos: turnosTodos,
+    })
     expect(detectarTipo(leitura.cabecalhos)).toBe('oferta')
-    expect(leitura.linhas).toHaveLength(3)
-    const [web, , logica] = leitura.linhas.map((l) =>
-      Object.fromEntries(leitura.cabecalhos.map((c, i) => [c, l.valores[i]]))
-    )
-    expect(web).toMatchObject({
+    const linhas = comoObjetos(leitura)
+    expect(linhas.map((l) => l.Disciplina)).toEqual([
+      'Programação Web',
+      'Banco de Dados',
+      'Lógica de Programação',
+    ])
+    expect(linhas[0]).toMatchObject({
       Semestre: '2027.1',
       Turma: '20271.1.ADS.CNT.917.3N',
+      Curso: 'Tecnologia em Análise e Desenvolvimento de Sistemas',
       Período: '3º período',
       'Aulas/semana': '4',
       Professor: 'Ana Paula e Silva',
       SIAPE: '1111111',
       Turno: 'noturno',
     })
-    expect(logica).toMatchObject({ Período: '1º ano', Turno: 'matutino' })
+    expect(linhas[2]).toMatchObject({ Curso: 'Técnico em Informática', Período: '1º ano' })
     expect(avisos).toHaveLength(1)
-    expect(avisos[0]).toMatch(/1 diário\(s\) do Batcaverna ainda sem professor/)
+    expect(avisos[0]).toMatch(/1 diário\(s\) do Batcaverna ainda sem professor.*Física I/)
+  })
+
+  it('deduz a série pela categoria do curso: 1 ano, 2 módulo, 3 período', () => {
+    const dados = oferta()
+    dados.turmas[1].cursoId = 'adm'
+    const linhas = comoObjetos(diariosParaOferta(dados, { periodo: '2027.1' }).leitura)
+    expect(linhas.find((l) => l.Disciplina === 'Lógica de Programação').Período).toBe('1º módulo')
   })
 
   it('junta a mesma disciplina repetida na turma e avisa turno que o período não tem', () => {
-    const { leitura, avisos } = diariosParaOferta(
-      {
-        diarios: [
-          diario('20271.1.ADS.CNT.917.3N', ADS, 'TCC', 2, ANA),
-          diario('20271.1.ADS.CNT.917.3N', ADS, 'TCC', 3, BRUNO),
-        ],
-      },
-      { periodo: '2027.1', turnos: ['Matutino'] }
-    )
+    const dados = oferta()
+    dados.diarios = [
+      { ...dados.diarios[0], descricao: 'TCC', aulasSemana: 2 },
+      { ...dados.diarios[1], descricao: 'TCC ', aulasSemana: 3 },
+    ]
+    const { leitura, avisos } = diariosParaOferta(dados, {
+      periodo: '2027.1',
+      turnos: ['Matutino'],
+    })
+    const [linha] = comoObjetos(leitura)
     expect(leitura.linhas).toHaveLength(1)
-    const valores = leitura.linhas[0].valores
-    expect(valores).toContain('Ana Paula e Silva, Bruno Costa')
-    expect(valores).toContain('1111111, 2222222')
-    expect(valores).toContain('3')
-    expect(valores).toContain('') // turno em branco
+    expect(linha).toMatchObject({
+      Professor: 'Ana Paula e Silva, Bruno Costa',
+      SIAPE: '1111111, 2222222',
+      'Aulas/semana': '3',
+      Turno: '',
+    })
     expect(avisos.join(' ')).toMatch(/viraram uma atribuição só/)
     expect(avisos.join(' ')).toMatch(/não tem o\(s\) turno\(s\) noturno/)
   })
@@ -92,39 +147,54 @@ describe('conversão dos diários em linhas de oferta', () => {
 describe.skipIf(!banco)('sincronização com o Batcaverna', () => {
   let periodoId
   let turnos
-  let resposta
-  const original = { url: env.BATCAVERNA_URL, chave: env.BATCAVERNA_CHAVE }
+  let dados
+  let calendarios
+  const original = { url: env.BATCAVERNA_URL, token: env.BATCAVERNA_TOKEN }
 
-  const responder = (status, corpo) =>
-    vi.fn(async () => new Response(JSON.stringify(corpo), { status }))
+  const json = (status, corpo) => new Response(JSON.stringify(corpo), { status })
+  // Simula a API: lista de calendários e a oferta de cada um.
+  const api = () =>
+    vi.fn(async (url) => {
+      const caminho = new URL(url).pathname
+      if (caminho.endsWith('/integracao/v1/calendarios')) return json(200, calendarios)
+      if (caminho.endsWith(`/integracao/v1/calendarios/${dados.calendario.id}/oferta`))
+        return json(200, dados)
+      return json(404, { message: 'Calendário não encontrado.' })
+    })
   const lerTurnos = (v) => (typeof v === 'string' ? JSON.parse(v) : v)
 
   beforeEach(async () => {
     await limparBanco()
     ;({ periodoId, turnos } = await criarPeriodo('2027.1'))
     env.BATCAVERNA_URL = 'http://batcaverna.teste/api'
-    env.BATCAVERNA_CHAVE = 'chave-de-teste'
-    resposta = { calendario: { descricao: '2027.1' }, diarios: DIARIOS() }
-    vi.stubGlobal('fetch', responder(200, resposta))
+    env.BATCAVERNA_TOKEN = 'token-de-teste'
+    dados = oferta()
+    calendarios = [
+      { id: 'cal-2027-2', ano: 2027, semestre: 2, status: 1 },
+      { id: 'cal-2027-1-velho', ano: 2027, semestre: 1, status: 0 },
+      { id: 'cal-2027-1', ano: 2027, semestre: 1, status: 1 },
+    ]
+    vi.stubGlobal('fetch', api())
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
     env.BATCAVERNA_URL = original.url
-    env.BATCAVERNA_CHAVE = original.chave
+    env.BATCAVERNA_TOKEN = original.token
   })
 
   afterAll(async () => {
     await encerrarBanco()
   })
 
-  it('busca os diários do calendário com o nome do período, enviando a chave', async () => {
+  it('acha o calendário ativo do mesmo ano e semestre e lê a oferta dele, com o token', async () => {
     await previaBatcaverna(periodoId)
-    const [url, opcoes] = fetch.mock.calls[0]
-    expect(String(url)).toBe(
-      'http://batcaverna.teste/api/integracao/gradeif/diarios?periodo=2027.1'
-    )
-    expect(opcoes.headers['X-Chave-Integracao']).toBe('chave-de-teste')
+    const urls = fetch.mock.calls.map(([url]) => String(url))
+    expect(urls).toEqual([
+      'http://batcaverna.teste/api/integracao/v1/calendarios',
+      'http://batcaverna.teste/api/integracao/v1/calendarios/cal-2027-1/oferta',
+    ])
+    expect(fetch.mock.calls[0][1].headers['X-Integracao-Token']).toBe('token-de-teste')
   })
 
   it('cria professores com SIAPE, turmas com turno e uma atribuição por diário', async () => {
@@ -145,7 +215,7 @@ describe.skipIf(!banco)('sincronização com o Batcaverna', () => {
     const turmas = await db('turma as t')
       .join('curso as c', 'c.id', 't.curso_id')
       .orderBy('t.codigo')
-      .select('t.codigo', 't.turnos_permitidos', 't.turnos_definidos', 'c.nivel')
+      .select('t.codigo', 't.turnos_permitidos', 'c.nivel')
     expect(turmas.map((t) => [t.codigo, t.nivel, lerTurnos(t.turnos_permitidos)])).toEqual([
       ['20271.1.ADS.CNT.917.3N', 'superior', [turnos.Noturno]],
       ['20271.1.INF.CNT.1191.1M', 'integrado', [turnos.Matutino]],
@@ -170,7 +240,7 @@ describe.skipIf(!banco)('sincronização com o Batcaverna', () => {
     expect((await previaBatcaverna(periodoId)).podeConfirmar).toBe(false)
 
     // Bruno passou a dar Programação Web, que agora tem 5 aulas.
-    resposta.diarios[0] = { ...resposta.diarios[0], aulasSemana: 5, professor: BRUNO }
+    dados.diarios[0] = { ...dados.diarios[0], aulasSemana: 5, professor: BRUNO }
     const p = await previaBatcaverna(periodoId)
     expect(p.arquivos[0].resumo).toMatchObject({ atualizar: 1, inalterada: 2 })
     const linha = p.arquivos[0].linhas.find((l) => l.situacao === 'atualizar')
@@ -229,23 +299,27 @@ describe.skipIf(!banco)('sincronização com o Batcaverna', () => {
     ).toEqual({ n: 3 })
   })
 
-  it('explica quando a sincronização não está configurada ou o Batcaverna falha', async () => {
-    env.BATCAVERNA_CHAVE = undefined
+  it('explica quando não está configurada, não há calendário ou o Batcaverna falha', async () => {
+    env.BATCAVERNA_TOKEN = undefined
     expect(situacaoBatcaverna()).toEqual({ configurada: false })
     await expect(previaBatcaverna(periodoId)).rejects.toMatchObject({ status: 409 })
+    env.BATCAVERNA_TOKEN = 'token-de-teste'
+    expect(situacaoBatcaverna()).toEqual({ configurada: true })
 
-    env.BATCAVERNA_CHAVE = 'chave-de-teste'
-    vi.stubGlobal(
-      'fetch',
-      responder(404, { message: 'Calendário 2027.1 não encontrado no Batcaverna.' })
-    )
+    calendarios = [{ id: 'cal-2027-2', ano: 2027, semestre: 2, status: 1 }]
     await expect(previaBatcaverna(periodoId)).rejects.toMatchObject({
       status: 404,
-      message: 'Calendário 2027.1 não encontrado no Batcaverna.',
+      message: 'O Batcaverna não tem o calendário 2027.1',
     })
 
-    vi.stubGlobal('fetch', responder(401, { message: 'Chave de integração inválida.' }))
-    await expect(previaBatcaverna(periodoId)).rejects.toMatchObject({ status: 502 })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(401, { message: 'Token inválido.' }))
+    )
+    await expect(previaBatcaverna(periodoId)).rejects.toMatchObject({
+      status: 502,
+      message: expect.stringMatching(/recusou o token/),
+    })
 
     vi.stubGlobal(
       'fetch',
@@ -255,7 +329,10 @@ describe.skipIf(!banco)('sincronização com o Batcaverna', () => {
     )
     await expect(previaBatcaverna(periodoId)).rejects.toMatchObject({ status: 502 })
 
-    vi.stubGlobal('fetch', responder(200, { diarios: 'x' }))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json(200, { calendarios: 'x' }))
+    )
     await expect(previaBatcaverna(periodoId)).rejects.toMatchObject({
       status: 502,
       message: 'O Batcaverna respondeu num formato inesperado',
