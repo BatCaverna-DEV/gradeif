@@ -4,15 +4,14 @@ Acompanhamento da funcionalidade que traz para o GradeIF os dados do BatCaverna:
 professores, turmas e diários, estes últimos como atribuições.
 Este documento diz o que já foi feito, o que falta e como continuar.
 
-Última atualização: 08/12/2026.
+Última atualização: 09/12/2026.
 
 ## Situação em uma linha
 
-As rotas de leitura do BatCaverna estão prontas no
-[PR #15](https://github.com/BatCaverna-DEV/batcaverna/pull/15) (ainda não mesclado nem
-publicado). No GradeIF, a sincronização pelos vínculos (etapas 3 e 4, com as regras de
-conflito) está no PR `feat/sincronia-vinculos`; falta publicar o BatCaverna e testar com
-os dados de produção.
+Tudo publicado na VPS em 09/12/2026: as rotas de leitura do BatCaverna
+([PR #15](https://github.com/BatCaverna-DEV/batcaverna/pull/15)) e a sincronização pelos
+vínculos no GradeIF (PRs #23 e #24), com o token configurado nos dois sistemas. Falta o
+gestor ligar o calendário e as turmas de 2027.1 e fazer a primeira sincronização.
 
 ## Decisões tomadas
 
@@ -63,7 +62,7 @@ Respostas: 401 sem token ou com token errado; 503 sem `INTEGRACAO_TOKEN` configu
 Testado localmente numa cópia do banco (`batcaverna_verif`, já apagada): calendário
 2026.2 com 7 cursos, 34 turmas e 146 diários (45 com professor), 45 professores.
 
-### GradeIF — sincronização pelos vínculos (PR `feat/sincronia-vinculos`)
+### GradeIF — sincronização pelos vínculos (PRs #23 e #24)
 
 O PR #22 fez uma primeira gravação sem vínculos (achava o calendário pelo nome, criava
 turmas novas, mudava turnos e sobrescrevia atribuições com vários professores). Este PR
@@ -100,21 +99,30 @@ diário não precisa (a chave é turma + disciplina).
 
 ## Falta
 
-### 1. Publicar o BatCaverna (com o Bruno)
+### 1. Publicar o BatCaverna (feito em 09/12/2026)
 
-- [ ] Revisar e mesclar o PR #15.
-- [ ] Na VPS: `cd /root/github/batcaverna && git pull --ff-only`.
-- [ ] Gerar o token (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`),
-      pôr `INTEGRACAO_TOKEN=<token>` em `batcaverna-back/.env` e reiniciar o PM2
-      `BATCAVERNA:3003`. **O token é segredo: só o Bruno o manipula.**
-- [ ] Conferir se o banco de produção tem as colunas `professores.tipo` e `diarios.plano`
-      (a cópia local não tinha; se faltar, `npm run db:alter` no back).
-- [ ] Conferir se os acentos de produção estão corretos (na cópia local estão gravados
-      como `?`, byte `3F`, no próprio banco).
-- [ ] Testar na VPS: `curl -H "X-Integracao-Token: $INTEGRACAO_TOKEN" http://localhost:3003/integracao/v1/calendarios`.
-- [ ] Ver se já existe o calendário 2027.1 no BatCaverna de produção (o GradeIF está no período 2027.1).
+- [x] Revisar e mesclar o PR #15.
+- [x] Na VPS: `cd /root/github/batcaverna && git pull --ff-only` (commit `229f25f`).
+- [x] Gerar o token, pôr `INTEGRACAO_TOKEN` em `batcaverna-back/.env` e reiniciar o PM2
+      `BATCAVERNA:3003`. O mesmo valor está em `BATCAVERNA_TOKEN` no `backend/.env` do
+      GradeIF, com `BATCAVERNA_URL=http://localhost:3003`. Os dois `.env` ficaram só
+      para o root (600); as cópias anteriores estão em `/root/backups/*-env-20261209-*`.
+      **O token é segredo:** foi gerado na VPS e nunca impresso; não copiar para fora dela.
+- [x] Conferir se o banco de produção tem as colunas `professores.tipo` e `diarios.plano`
+      (tem).
+- [x] Conferir se os acentos de produção estão corretos (estão).
+- [x] Testar na VPS: sem token, 401; com token, 9 calendários.
+- [x] Ver se já existe o calendário 2027.1 no BatCaverna de produção: existe e está ativo
+      ("Calendário 2027.1": 6 cursos, 16 turmas, 229 diários, 177 com professor).
 
-### 2. GradeIF — etapa de leitura (um PR)
+### 2. GradeIF — primeira sincronização (com o gestor)
+
+- [ ] Em Importação → Vínculos, escolher "Calendário 2027.1" para o período 2027.1.
+- [ ] Confirmar as 16 turmas (aceitar ou corrigir as sugestões; ignorar as que não são
+      deste período).
+- [ ] Rodar a prévia, conferir conflitos e avisos, e gravar.
+
+### 3. GradeIF — etapa de leitura (um PR)
 
 Nada é gravado nesta etapa; serve para ver como os dados reais se casam.
 
@@ -134,7 +142,7 @@ Nada é gravado nesta etapa; serve para ver como os dados reais se casam.
       e professores com o que casou, o que ficou sem par e os conflitos.
 - [x] Testes (com a API simulada).
 
-### 3. GradeIF — vínculos (um PR)
+### 4. GradeIF — vínculos (um PR)
 
 - [x] Migração da tabela `vinculo_batcaverna` (ficou só `calendario` e `turma`; ver acima): `tipo` (periodo, turma, diario, professor),
       `externo_id` (UUID do BatCaverna), `local_id`, `periodo_id`, `ignorado`,
@@ -143,7 +151,7 @@ Nada é gravado nesta etapa; serve para ver como os dados reais se casam.
       opção "ignorar".
 - [x] A prévia usa só os vínculos salvos (as sugestões só aparecem na tela de vínculos).
 
-### 4. GradeIF — gravação (um PR)
+### 5. GradeIF — gravação (um PR)
 
 - [x] Transformar a oferta do BatCaverna em linhas no formato da planilha de oferta e
       reaproveitar `classificarOferta` / `gravarOferta` (`backend/src/importacao/oferta.js`),
@@ -155,7 +163,7 @@ Nada é gravado nesta etapa; serve para ver como os dados reais se casam.
 - [x] Regras de conflito (abaixo).
 - [x] Testes de banco (`backend/test/batcaverna.test.js`).
 
-### 5. Opcional, depois
+### 6. Opcional, depois
 
 - [ ] Devolver ao BatCaverna o horário publicado de cada diário.
 - [ ] Sincronização periódica ou aviso de "há mudanças desde a última sincronização"
@@ -201,13 +209,9 @@ Vistos na cópia local (calendário 2026.2); a produção pode estar diferente.
 
 ## Como continuar
 
-1. Ver se o PR #15 foi mesclado e publicado:
-   `git -C D:\Github\batcaverna log --oneline -3 origin/main` e, na VPS, o `curl` da seção 1.
-2. Abrir este documento e seguir a próxima caixa não marcada.
-3. Com o BatCaverna publicado: em Importação → Vínculos, ligar o calendário e as turmas de
-   2027.1 e conferir a prévia antes de gravar.
-4. Para testar contra um BatCaverna local: copiar o banco para `batcaverna_verif`
+1. Abrir este documento e seguir a próxima caixa não marcada (a seção 2).
+2. Para testar contra um BatCaverna local: copiar o banco para `batcaverna_verif`
    (`mysqldump batcaverna | mysql batcaverna_verif`), alinhar o esquema com
    `DB_NAME=batcaverna_verif node config/gerador.js --alter` em `batcaverna-back`, e subir
    o back com `PORTA`, `DB_NAME` e `INTEGRACAO_TOKEN` de teste no ambiente. Apagar a cópia no fim.
-5. Ao concluir cada etapa, marcar as caixas aqui e atualizar a data no topo.
+3. Ao concluir cada etapa, marcar as caixas aqui e atualizar a data no topo.
