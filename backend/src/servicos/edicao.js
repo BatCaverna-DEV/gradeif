@@ -244,10 +244,9 @@ async function nomeHorario(trx, horarioId) {
   return h ? `${dias[h.dia_semana]}, ${h.ordem}º tempo (${h.nome})` : `horário ${horarioId}`
 }
 
-// Executa a alteração numa transação e devolve o novo estado do editor.
-async function editar(periodoId, versaoId, alteracao) {
-  const versao = await buscarVersao(periodoId, versaoId, { paraEditar: true })
-  const resultado = await db.transaction((trx) => alteracao(trx))
+// Recalcula e grava a pontuação do horário depois de uma alteração.
+export async function atualizarPontuacao(periodoId, versaoId) {
+  const versao = await buscarVersao(periodoId, versaoId)
   const ctx = await contexto(periodoId, versaoId)
   const avaliacao = avaliacaoDoContexto(ctx)
   await db('versao_grade')
@@ -259,6 +258,14 @@ async function editar(periodoId, versaoId, alteracao) {
       detalhes: JSON.stringify({ ...(json(versao.detalhes) ?? {}), editadaEm: new Date() }),
       updated_at: db.fn.now(),
     })
+  return { ctx, avaliacao }
+}
+
+// Executa a alteração numa transação e devolve o novo estado do editor.
+async function editar(periodoId, versaoId, alteracao) {
+  await buscarVersao(periodoId, versaoId, { paraEditar: true })
+  const resultado = await db.transaction((trx) => alteracao(trx))
+  const { avaliacao } = await atualizarPontuacao(periodoId, versaoId)
   const alteradas = resultado.alteradas?.length
     ? await aulasDaVersao(periodoId, versaoId, resultado.alteradas)
     : []
