@@ -250,7 +250,8 @@ export async function montarSincronia(trx, periodo, { oferta, professores }) {
     if (!curso.localId) {
       textos.push(`curso → ${curso.nome}`)
     }
-    // Turno: só o campo de lá (o texto já foi lido na importação).
+    // Turno: só o campo de lá (o texto já foi lido na importação). O turno de lá é o
+    // principal; se a turma aqui já o permite (com contraturno, por exemplo), fica.
     const nomesLa = turnosDoBatcaverna(t.turno)
     if (nomesLa) {
       const ids = nomesLa.map((n) => turnoPorNome.get(chave(n)))
@@ -262,7 +263,7 @@ export async function montarSincronia(trx, periodo, { oferta, professores }) {
         diferencas.turnos_permitidos = JSON.stringify(novos)
         diferencas.turnos_definidos = true
         textos.push(`turno a definir → ${nomesLa.join(' e ')}`)
-      } else if (atuais.join() !== novos.join()) {
+      } else if (!novos.every((id) => atuais.includes(id))) {
         mudar(
           'turmas',
           `turma:turno:${t.id}`,

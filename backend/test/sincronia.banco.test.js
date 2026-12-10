@@ -233,6 +233,17 @@ describe.skipIf(!banco)('sincronização com o Batcaverna', () => {
 
     await sincronizar(['turma:turno:t1'])
     expect(ids(await turma('t1'))).toEqual([turnos.get('Vespertino')])
+
+    // Turma que aqui tem o turno de lá e mais um (contraturno): nada a mudar.
+    await db('turma')
+      .where({ batcaverna_id: 't1' })
+      .update({
+        turnos_permitidos: JSON.stringify([turnos.get('Matutino'), turnos.get('Vespertino')]),
+      })
+    const depois = await previa()
+    expect(depois.grupos.flatMap((g) => g.mudancas).some((m) => m.chave === 'turma:turno:t1')).toBe(
+      false
+    )
     expect((await previa()).grupos).toEqual([])
   })
 
