@@ -393,7 +393,12 @@ import GradeSemanal from '@/components/GradeSemanal.vue'
 import HorarioDoProfessor from '@/components/HorarioDoProfessor.vue'
 import PainelViolacoes from '@/components/PainelViolacoes.vue'
 import { DIAS, formatarNumero } from '@/utils/formato'
-import { mapaDeIndisponiveis, temposFechados, turnosAbertos } from '@/utils/disponibilidadeTurma'
+import {
+  mapaDeIndisponiveis,
+  temposFechados,
+  turnoPrincipal as principalDaTurma,
+  turnosAbertos,
+} from '@/utils/disponibilidadeTurma'
 import { gradeCompacta, menuRecolhido, painelRecolhido } from '@/utils/preferencias'
 import { useAlturaDaGrade } from '@/utils/alturaDaGrade'
 
@@ -488,8 +493,9 @@ const turmasDoHorario = computed(() => {
   return turmas.value.filter((t) => ids.has(t.id))
 })
 
-// Turno em que a turma aparece no seletor: o que tem mais aulas dela neste horário;
-// sem aulas, o primeiro turno permitido (na ordem da grade horária).
+// Turno em que a turma aparece no seletor: o com mais tempos abertos para ela neste
+// horário (o principal; o contraturno tem só parte aberta); no empate, o com mais
+// aulas dela e, depois, o primeiro na ordem da grade horária.
 const turnoPrincipal = computed(() => {
   const ordem = (gradeHoraria.value?.turnos ?? []).map((t) => t.id)
   const contagem = new Map() // turmaId → Map(turnoId → aulas)
@@ -502,12 +508,16 @@ const turnoPrincipal = computed(() => {
   }
   const mapa = new Map()
   for (const t of turmasDoHorario.value) {
-    const porTurno = [...(contagem.get(t.id) ?? [])]
-    const comMaisAulas = porTurno.sort(
-      (x, y) => y[1] - x[1] || ordem.indexOf(x[0]) - ordem.indexOf(y[0])
-    )[0]?.[0]
-    const permitido = ordem.find((id) => (t.turnos ?? []).includes(id))
-    mapa.set(t.id, comMaisAulas ?? permitido ?? null)
+    mapa.set(
+      t.id,
+      principalDaTurma(
+        t,
+        gradeHoraria.value?.horarios ?? [],
+        indisponiveis.value,
+        contagem.get(t.id),
+        ordem
+      )
+    )
   }
   return mapa
 })
