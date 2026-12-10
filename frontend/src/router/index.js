@@ -48,7 +48,7 @@ const routes = [
         path: 'batcaverna',
         name: 'batcaverna',
         component: () => import('@/views/BatcavernaView.vue'),
-        meta: { titulo: 'Vínculos com o Batcaverna', perfis: GESTOR },
+        meta: { titulo: 'Sincronização com o Batcaverna', perfis: GESTOR },
       },
       {
         path: 'dados',

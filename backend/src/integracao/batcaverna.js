@@ -91,6 +91,22 @@ async function obter(caminho, esquema, { aoNaoEncontrar } = {}) {
 
 export const listarCalendarios = () => obter('calendarios', z.array(Calendario))
 
+// Status do professor no Batcaverna: 1 ativo, 2 afastado, 3 inativo.
+export const STATUS_PROFESSOR = Object.freeze({ ATIVO: 1, AFASTADO: 2, INATIVO: 3 })
+
+const Professor = z
+  .object({
+    id: z.string(),
+    nome: z.string(),
+    siape: z.string().nullable(),
+    email: z.string().nullable(),
+    status: z.number().nullable(),
+    tipo: z.number().nullable().optional(),
+  })
+  .passthrough()
+
+export const listarProfessores = () => obter('professores', z.array(Professor))
+
 export const buscarOferta = (calendarioId) =>
   obter(`calendarios/${encodeURIComponent(calendarioId)}/oferta`, Oferta, {
     aoNaoEncontrar:

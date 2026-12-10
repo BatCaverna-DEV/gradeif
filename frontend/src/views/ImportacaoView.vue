@@ -109,7 +109,7 @@
               <div class="d-flex flex-wrap gap-2 align-items-center">
                 <span class="small fw-semibold">Ou traga os diários do Batcaverna</span>
                 <RouterLink :to="{ name: 'batcaverna' }" class="small ms-auto">
-                  Vínculos ({{ batcaverna.turmas.vinculadas }} turma(s))
+                  Professores e vínculos ({{ batcaverna.turmas.vinculadas }} turma(s))
                 </RouterLink>
                 <BButton
                   variant="outline-primary"

@@ -6,6 +6,8 @@
 //   PUT  .../batcaverna/turmas         { itens: [{ externoId, turmaId, ignorado }] }
 //   POST .../batcaverna/previa         prévia das atribuições (?versao=ID)
 //   POST .../batcaverna/sincronizar    grava (busca os diários de novo)
+//   POST .../batcaverna/professores/previa   prévia dos professores
+//   POST .../batcaverna/professores          { escolhidas: [UUID] } grava as linhas marcadas
 import { Router } from 'express'
 import { z } from 'zod'
 import { validar } from '../middlewares/validar.js'
@@ -75,6 +77,26 @@ rotas.post(
     const resultado = await servico.confirmar(req.params.periodoId, req.session.usuario.id, {
       versaoId: req.validatedQuery.versao ?? null,
     })
+    res.status(201).json(resultado)
+  }
+)
+
+rotas.post('/professores/previa', validar({ params: PeriodoParams }), async (req, res) => {
+  res.json(await servico.previaProfessores(req.params.periodoId))
+})
+
+rotas.post(
+  '/professores',
+  validar({
+    params: PeriodoParams,
+    body: z.object({ escolhidas: z.array(Uuid).max(5000) }),
+  }),
+  async (req, res) => {
+    const resultado = await servico.confirmarProfessoresDoBatcaverna(
+      req.params.periodoId,
+      req.session.usuario.id,
+      req.body.escolhidas
+    )
     res.status(201).json(resultado)
   }
 )

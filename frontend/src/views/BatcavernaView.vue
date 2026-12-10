@@ -1,12 +1,12 @@
 <template>
   <div>
     <header class="mb-3">
-      <h1 class="h3 mb-0">Vínculos com o Batcaverna</h1>
+      <h1 class="h3 mb-0">Sincronização com o Batcaverna</h1>
       <p class="text-body-secondary mb-0">
-        Diga de qual calendário do Batcaverna vem a oferta deste período e a qual turma do GradeIF
-        corresponde cada turma de lá. Só os diários de turmas vinculadas entram na
-        <RouterLink :to="{ name: 'importacao' }">sincronização</RouterLink>; turmas, turnos e salas
-        continuam sendo do GradeIF.
+        Primeiro os professores; depois, de qual calendário vem a oferta deste período e a qual
+        turma do GradeIF corresponde cada turma de lá. Só os diários de turmas vinculadas entram na
+        <RouterLink :to="{ name: 'importacao' }">sincronização das atribuições</RouterLink>; turmas,
+        turnos e salas continuam sendo do GradeIF.
       </p>
     </header>
 
@@ -30,7 +30,9 @@
         {{ sucesso }}
       </BAlert>
 
-      <BCard class="mb-3" title="1. Calendário">
+      <SincroniaProfessores :periodo-id="periodo.id" />
+
+      <BCard class="mb-3" title="2. Calendário">
         <div class="d-flex flex-wrap gap-2 align-items-end">
           <div class="flex-grow-1" style="max-width: 32rem">
             <label for="calendario" class="form-label small">
@@ -65,7 +67,7 @@
 
       <BCard v-if="situacao?.calendario" no-body>
         <BCardHeader class="d-flex flex-wrap gap-2 align-items-center">
-          <strong>2. Turmas</strong>
+          <strong>3. Turmas</strong>
           <span class="small text-body-secondary">
             {{ contagem.vinculadas }} vinculada(s), {{ contagem.ignoradas }} ignorada(s),
             {{ contagem.pendentes }} sem decisão
@@ -155,6 +157,7 @@ import {
 } from 'bootstrap-vue-next'
 import { http, mensagemDeErro } from '@/api/http'
 import { usePeriodoStore } from '@/stores/periodo'
+import SincroniaProfessores from '@/components/SincroniaProfessores.vue'
 
 const IGNORAR = 'ignorar'
 

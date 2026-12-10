@@ -8,7 +8,13 @@ import {
   configurada,
   limpo,
   listarCalendarios,
+  listarProfessores,
 } from '../integracao/batcaverna.js'
+import {
+  confirmarProfessores,
+  gerarPreviaProfessores,
+  semRegistros,
+} from '../integracao/professores.js'
 import { confirmarSincronia, gerarPreviaSincronia, sugerirTurmas } from '../integracao/sincronia.js'
 import { semIds } from '../importacao/gravacao.js'
 import { horarioDeDestino } from './importacoes.js'
@@ -228,4 +234,20 @@ export async function confirmar(periodoId, usuarioId, { versaoId = null } = {}) 
     rotulo: rotuloDe(calendario),
     usuarioId,
   })
+}
+
+// ---------- Professores ----------
+// Não dependem do calendário: o cadastro de professores é de todos os períodos. O
+// período só entra no histórico e na contagem de atribuições do aviso.
+
+export async function previaProfessores(periodoId) {
+  await exigirPeriodo(periodoId)
+  const externos = await listarProfessores()
+  return semRegistros(await gerarPreviaProfessores(db, periodoId, externos))
+}
+
+export async function confirmarProfessoresDoBatcaverna(periodoId, usuarioId, escolhidas) {
+  await exigirPeriodo(periodoId)
+  const externos = await listarProfessores()
+  return confirmarProfessores({ periodoId, externos, escolhidas, usuarioId })
 }

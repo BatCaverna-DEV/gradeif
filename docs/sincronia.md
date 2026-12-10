@@ -98,6 +98,38 @@ Tabela `vinculo_batcaverna`: `periodo_id`, `tipo` (`calendario` ou `turma`),
 (`tipo`, `externo_id`, `periodo_id`). Professor não precisa de vínculo (o SIAPE basta) e
 diário não precisa (a chave é turma + disciplina).
 
+### GradeIF — sincronização de professores (PR `feat/sincronia-professores`)
+
+Primeira seção da tela *Sincronização com o Batcaverna* (Importação → Professores e
+vínculos). Usa `GET /integracao/v1/professores` e não depende do calendário.
+
+| Arquivo | O que é |
+|---|---|
+| `backend/src/integracao/professores.js` | Classificação (criar, atualizar, igual, problema), prévia e gravação das linhas marcadas |
+| `backend/src/servicos/batcaverna.js`, `rotas/batcaverna.js` | `POST /api/periodos/:id/batcaverna/professores/previa` e `POST .../professores` (`{ escolhidas: [UUID] }`) |
+| `frontend/src/components/SincroniaProfessores.vue` | Comparação com caixas de marcar por linha |
+| `backend/test/batcaverna.professores.test.js` | Regras, banco e rotas |
+
+Regras:
+
+- O professor é achado pelo SIAPE. Sem SIAPE igual, pelo nome normalizado, e então o SIAPE
+  do GradeIF (ausente ou provisório, como `00000001`) é corrigido. Quem casa pelo SIAPE
+  com algum professor de lá não entra na busca pelo nome, para o resultado não depender da
+  ordem.
+- O BatCaverna é a referência de nome, SIAPE e e-mail. Nome que só difere em maiúsculas,
+  acentos ou espaços não é trocado. Carga máxima, cor e contas de acesso
+  (`usuario.professor_id`) ficam como estão.
+- Professor ativo lá e sem cadastro aqui é criado, com carga máxima 20. Afastado (2) ou
+  inativo (3) lá e sem cadastro aqui não é criado; só aparece na lista.
+- Afastado ou inativo lá e ativo aqui: propõe desativar; ativo lá e inativo aqui: propõe
+  reativar. Essas linhas vêm **desmarcadas**, porque quem decide é o gestor. Ao desativar,
+  avisa quantas atribuições o professor tem no período; elas não mudam.
+- SIAPE que já é de outro professor do GradeIF, nomes repetidos sem SIAPE e SIAPE repetido
+  no BatCaverna são rejeitados (a linha não grava; as outras sim).
+- Professor só no GradeIF nunca é apagado; os ativos aparecem na lista.
+- A gravação refaz a comparação na transação e grava só as linhas marcadas. O histórico de
+  importações registra o envio com o tipo `professores`.
+
 ## Falta
 
 ### 1. Publicar o BatCaverna (com o Bruno)
