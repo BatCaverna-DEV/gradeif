@@ -24,7 +24,7 @@ Quando algo mudar no Batcaverna (professor trocado, diário novo, aulas por sema
 - **Com caixa, desmarcadas:** só entram se você marcar. São desativar ou reativar um professor e tirar da oferta um diário que ficou inativo, sem aulas ou saiu do Batcaverna.
 - **Turno da turma:** o turno do Batcaverna entra sozinho na turma que está com "turno a definir". Se a turma já tem um turno escolhido no GradeIF e o de lá é outro, a troca vem com caixa, desmarcada.
 - **Não mudam:** o código e o número de alunos das turmas; a sigla, o ambiente, o bloco e o grupo dos diários; a cor e a carga dos professores. Diário com vários professores no GradeIF e diário sem professor no Batcaverna ficam como estão, com aviso.
-- **Os horários já criados não mudam.** A sincronização atualiza a oferta do período; em **Diários** de cada horário, a diferença aparece no selo "difere", e o botão **Voltar ao que está na oferta** traz a mudança para aquele horário.
+- **Os horários já criados não mudam.** A sincronização atualiza a oferta do período; em **Diários** de cada horário, a diferença aparece no selo "difere", e o botão **Voltar ao que está na oferta** traz a mudança para aquele horário. Para trazer tudo de uma vez, use **Sincronizar com a oferta** no horário (seção 6).
 
 Turmas que ficaram inativas ou sem diário no Batcaverna podem sair do período pela sincronização (com caixa, desmarcada), junto com os diários delas. Turma que já tem aulas em algum horário continua, com aviso.
 
@@ -87,6 +87,15 @@ Em **Horários**, clique em **Novo horário** e dê um nome (por exemplo, "Propo
 - Em **Diários** (na lista ou na tela do horário), ajuste cada disciplina **só neste horário**: professor, aulas por semana, tamanho do bloco e grupo paralelo. A oferta e os outros horários não mudam.
 - A coluna **Comparado à oferta** mostra o que difere ("difere: professores, aulas"). No formulário, **Voltar ao que está na oferta** desfaz a mudança.
 - **Excluir** tira a disciplina deste horário, com as aulas dela. A lista **Da oferta, fora deste horário** permite trazê-la de volta.
+
+### Sincronizar o horário com a oferta
+
+Em **Diários** do horário, **Sincronizar com a oferta** faz o horário assumir os dados da oferta do período, mesmo que isso mexa na grade. Antes de gravar, a prévia mostra o que muda; marque o que sincronizar:
+
+- **Diários.** O diário que difere da oferta recebe os dados dela (disciplina, sigla, ambiente, aulas, bloco, grupo e professores); as aulas dele ficam na grade, marcadas para revisar, e as que passarem das aulas por semana saem (primeiro as não fixadas). O diário que está só na oferta entra no horário, ainda sem aulas. O que está só no horário sai, com as aulas dele.
+- **Disponibilidade.** A do horário é trocada pela da oferta (seção 4). As aulas não mudam de lugar: as que caírem em tempo indisponível aparecem como violações.
+
+O diário do horário é ligado ao da oferta pelo id do Batcaverna ou, sem ele, pela turma e sigla. Horário publicado não sincroniza: duplique-o antes.
 
 ## 7. Gerar o horário
 

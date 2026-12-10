@@ -24,6 +24,14 @@
           class="btn btn-sm btn-outline-secondary"
           >Ver grade</RouterLink
         >
+        <BButton
+          v-if="editavel"
+          size="sm"
+          variant="outline-primary"
+          :disabled="sincronia.carregando"
+          @click="abrirSincronia"
+          >Sincronizar com a oferta</BButton
+        >
         <RouterLink
           v-if="editavel"
           :to="{ name: 'geracao', query: { horario: id } }"
@@ -222,6 +230,79 @@
       <p class="small text-body-secondary mb-0">
         A oferta não muda: dá para trazer de volta na lista "Da oferta, fora deste horário".
       </p>
+    </BModal>
+
+    <BModal
+      v-model="sincronia.visivel"
+      title="Sincronizar com a oferta"
+      size="lg"
+      ok-title="Sincronizar"
+      cancel-title="Cancelar"
+      :ok-disabled="sincronia.salvando || !sincronia.previa || !temAlgoASincronizar"
+      @ok.prevent="sincronizar"
+    >
+      <BAlert :model-value="!!sincronia.erro" variant="danger" class="small">{{
+        sincronia.erro
+      }}</BAlert>
+      <p class="small">
+        O horário assume os dados da oferta do período, mesmo que isso mexa na grade. A oferta e os
+        outros horários não mudam.
+      </p>
+      <template v-if="sincronia.previa">
+        <BFormCheckbox v-model="sincronia.diarios" class="fw-semibold">
+          Diários: {{ resumoDiarios }}
+        </BFormCheckbox>
+        <div v-if="sincronia.diarios" class="ms-4 small mb-3">
+          <details v-if="sincronia.previa.diarios.alterar.length" class="mb-1">
+            <summary>
+              {{ sincronia.previa.diarios.alterar.length }} recebem os dados da oferta
+            </summary>
+            <ul class="mb-0">
+              <li v-for="a in sincronia.previa.diarios.alterar" :key="a.id">
+                {{ a.turma }} · {{ a.sigla
+                }}<template v-if="a.novaSigla !== a.sigla"> → {{ a.novaSigla }}</template
+                >:
+                {{ a.diferencas.join(', ') || 'só o vínculo com o Batcaverna' }}
+                <span v-if="a.aulasSaem" class="text-danger">
+                  ({{ a.aulasSaem }} aula(s) a mais saem da grade)</span
+                >
+              </li>
+            </ul>
+          </details>
+          <details v-if="sincronia.previa.diarios.entrar.length" class="mb-1">
+            <summary>
+              {{ sincronia.previa.diarios.entrar.length }} entram no horário, ainda sem aulas
+            </summary>
+            <ul class="mb-0">
+              <li v-for="a in sincronia.previa.diarios.entrar" :key="a.ofertaId">
+                {{ a.turma }} · {{ a.sigla }}
+              </li>
+            </ul>
+          </details>
+          <details v-if="sincronia.previa.diarios.sair.length" class="mb-1">
+            <summary class="text-danger">
+              {{ sincronia.previa.diarios.sair.length }} saem do horário (não estão na oferta)
+            </summary>
+            <ul class="mb-0">
+              <li v-for="a in sincronia.previa.diarios.sair" :key="a.id">
+                {{ a.turma }} · {{ a.sigla
+                }}<template v-if="a.aulas"> — {{ a.aulas }} aula(s) saem junto</template>
+              </li>
+            </ul>
+          </details>
+          <div v-if="sincronia.previa.totais.aulasSaem || sincronia.previa.totais.aulasRevisar">
+            Na grade: {{ sincronia.previa.totais.aulasSaem }} aula(s) saem e
+            {{ sincronia.previa.totais.aulasRevisar }} ficam marcadas para revisar.
+          </div>
+        </div>
+        <BFormCheckbox v-model="sincronia.disponibilidade" class="fw-semibold">
+          Disponibilidade: {{ resumoDisponibilidade }}
+        </BFormCheckbox>
+        <p v-if="sincronia.disponibilidade" class="ms-4 small mb-0 text-body-secondary">
+          A disponibilidade do horário é trocada pela da oferta. As aulas não mudam de lugar; as que
+          caírem em tempo indisponível aparecem como violações.
+        </p>
+      </template>
     </BModal>
   </div>
 </template>
@@ -450,6 +531,86 @@ async function excluirEmLote() {
     lote.erro = mensagemDeErro(e)
   } finally {
     lote.salvando = false
+  }
+}
+
+// ---------- Sincronizar com a oferta ----------
+const sincronia = reactive({
+  visivel: false,
+  carregando: false,
+  salvando: false,
+  previa: null,
+  erro: '',
+  diarios: true,
+  disponibilidade: true,
+})
+
+const resumoDiarios = computed(() => {
+  const d = sincronia.previa?.diarios
+  if (!d) return ''
+  const total = d.alterar.length + d.entrar.length + d.sair.length
+  return total ? `${total} mudança(s)` : 'já estão iguais à oferta'
+})
+const resumoDisponibilidade = computed(() => {
+  const d = sincronia.previa?.disponibilidade
+  if (!d) return ''
+  return d.entram || d.saem
+    ? `${d.entram} marcação(ões) entram e ${d.saem} saem`
+    : 'já está igual à oferta'
+})
+const temAlgoASincronizar = computed(() => sincronia.diarios || sincronia.disponibilidade)
+
+async function abrirSincronia() {
+  sucesso.value = ''
+  erro.value = ''
+  sincronia.carregando = true
+  try {
+    const previa = await http.post(`${base.value}/diarios/sincronizacao/previa`)
+    Object.assign(sincronia, {
+      visivel: true,
+      previa,
+      erro: '',
+      salvando: false,
+      diarios: true,
+      disponibilidade: true,
+    })
+  } catch (e) {
+    erro.value = mensagemDeErro(e)
+  } finally {
+    sincronia.carregando = false
+  }
+}
+
+async function sincronizar() {
+  sincronia.salvando = true
+  sincronia.erro = ''
+  try {
+    const r = await http.post(`${base.value}/diarios/sincronizacao`, {
+      diarios: sincronia.diarios,
+      disponibilidade: sincronia.disponibilidade,
+    })
+    const partes = []
+    if (r.diarios) {
+      const d = r.diarios
+      partes.push(
+        `diários: ${d.alterados} ajustado(s), ${d.adicionados} adicionado(s), ${d.removidos} removido(s)`
+      )
+      if (d.aulasRemovidas || d.aulasMarcadas) {
+        partes.push(
+          `na grade, ${d.aulasRemovidas} aula(s) saíram e ${d.aulasMarcadas} ficaram para revisar`
+        )
+      }
+    }
+    if (r.disponibilidade) {
+      partes.push(`disponibilidade: ${r.disponibilidade.total} marcação(ões), como na oferta`)
+    }
+    sucesso.value = `Horário sincronizado com a oferta — ${partes.join('; ')}.`
+    sincronia.visivel = false
+    await carregar()
+  } catch (e) {
+    sincronia.erro = mensagemDeErro(e)
+  } finally {
+    sincronia.salvando = false
   }
 }
 

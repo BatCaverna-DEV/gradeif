@@ -5,6 +5,8 @@
 //   POST   /api/periodos/:periodoId/versoes/:versaoId/diarios/adicionar  { ids: [diários da oferta] }
 //   POST   /api/periodos/:periodoId/versoes/:versaoId/diarios/excluir    { ids } tira vários do horário (com as aulas)
 //   POST   /api/periodos/:periodoId/versoes/:versaoId/diarios/:id/restaurar   volta ao que está na oferta
+//   POST   /api/periodos/:periodoId/versoes/:versaoId/diarios/sincronizacao/previa   o que muda ao assumir a oferta
+//   POST   /api/periodos/:periodoId/versoes/:versaoId/diarios/sincronizacao          { diarios, disponibilidade }
 import { Router } from 'express'
 import { z } from 'zod'
 import { validar } from '../middlewares/validar.js'
@@ -46,6 +48,27 @@ rotas.post(
   async (req, res) => {
     const { periodoId, versaoId } = req.params
     res.json(await servico.excluirDiarios(periodoId, versaoId, req.body.ids))
+  }
+)
+
+// O horário assume os diários e/ou a disponibilidade da oferta do período.
+rotas.post('/sincronizacao/previa', validar({ params: Horario }), async (req, res) => {
+  const { periodoId, versaoId } = req.params
+  res.json(await servico.previaSincroniaComOferta(periodoId, versaoId))
+})
+
+rotas.post(
+  '/sincronizacao',
+  validar({
+    params: Horario,
+    body: z.object({
+      diarios: z.boolean().default(true),
+      disponibilidade: z.boolean().default(true),
+    }),
+  }),
+  async (req, res) => {
+    const { periodoId, versaoId } = req.params
+    res.json(await servico.sincronizarComOferta(periodoId, versaoId, req.body))
   }
 )
 
