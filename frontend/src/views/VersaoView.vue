@@ -40,9 +40,9 @@
       </template>
       <div v-if="versao" class="d-flex flex-wrap gap-1 ms-auto">
         <RouterLink
-          :to="{ name: 'horario-atribuicoes', params: { id } }"
+          :to="{ name: 'horario-diarios', params: { id } }"
           class="btn btn-sm btn-outline-secondary"
-          >Atribuições</RouterLink
+          >Diários</RouterLink
         >
         <RouterLink
           :to="{ name: 'comparar', query: { a: id } }"
@@ -189,7 +189,7 @@
                 Fixada para as próximas gerações.
               </div>
               <div v-if="aulaSelecionada.revisar" class="text-warning-emphasis">
-                Marcada para revisão depois de uma reimportação.
+                Marcada para revisão depois de uma correção em Dados.
               </div>
               <div class="mt-2 fw-semibold">
                 {{
@@ -282,7 +282,7 @@ const aulas = ref([])
 const avaliacao = ref(null)
 const gradeHoraria = ref(null)
 const turmas = ref([])
-const atribuicoes = ref([])
+const diarios = ref([])
 const restricoes = ref([])
 const indisponiveis = ref(new Map()) // turmaId → Set(horarioId) indisponível neste horário
 
@@ -304,7 +304,7 @@ async function carregar() {
       http.get(`${base}/versoes/${props.id}/aulas`),
       http.get(`${base}/grade-horaria`),
       http.get(`${base}/dados/turmas`),
-      http.get(`${base}/dados/atribuicoes`),
+      http.get(`${base}/dados/diarios`),
       http.get(`${base}/restricoes`),
       http.get(`${base}/disponibilidade/turmas?versao=${props.id}`),
     ])
@@ -313,7 +313,7 @@ async function carregar() {
     aulas.value = a
     gradeHoraria.value = grade
     turmas.value = t
-    atribuicoes.value = at
+    diarios.value = at
     restricoes.value = r
     if (!opcoesRecurso.value.some((o) => o.value === recursoId.value))
       recursoId.value = opcoesRecurso.value[0]?.value ?? null
@@ -435,14 +435,14 @@ const custosNaoZerados = computed(() =>
 )
 
 const aulaPorId = computed(() => new Map(aulas.value.map((a) => [a.id, a])))
-const turmaDaAtribuicao = computed(() => new Map(atribuicoes.value.map((a) => [a.id, a.turmaId])))
+const turmaDaDiario = computed(() => new Map(diarios.value.map((a) => [a.id, a.turmaId])))
 
 // Visão e recurso que melhor mostram uma violação.
 function alvoDaViolacao(v) {
   const { tipo, id } = v.recurso ?? {}
   if (tipo === 'turma' || tipo === 'professor' || tipo === 'sala') return { tipo, id }
   const aula = v.aulas.map((x) => aulaPorId.value.get(x)).find(Boolean)
-  const turma = aula?.turmaId ?? turmaDaAtribuicao.value.get(id)
+  const turma = aula?.turmaId ?? turmaDaDiario.value.get(id)
   return turma ? { tipo: 'turma', id: turma } : null
 }
 

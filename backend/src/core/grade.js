@@ -1,6 +1,6 @@
-// F2-02 — Grade em memória com índices por professor, turma, sala e atribuição.
+// F2-02 — Grade em memória com índices por professor, turma, sala e diário.
 //
-// Cada aula é um número (posição nos arrays atr/hor/sala/fixada). Uma aula com
+// Cada aula é um número (posição nos arrays diario/hor/sala/fixada). Uma aula com
 // hor = -1 existe mas não está alocada e não aparece em nenhum índice.
 // Para cada recurso há:
 //   - a lista das aulas alocadas (porProfessor[p], porTurma[t], ...);
@@ -21,13 +21,13 @@ export class Grade {
     this.inst = inst
     const { H, P, T, S, A } = inst
     this.H = H
-    this.atr = []
+    this.diario = []
     this.hor = []
     this.sala = []
     this.fixada = []
 
     const listas = (n) => Array.from({ length: n }, () => [])
-    this.porAtribuicao = listas(A)
+    this.porDiario = listas(A)
     this.porTurma = listas(T)
     this.porProfessor = listas(P)
     this.porSala = listas(S)
@@ -38,13 +38,13 @@ export class Grade {
   }
 
   get totalAulas() {
-    return this.atr.length
+    return this.diario.length
   }
 
-  // Cria uma aula da atribuição a; se h >= 0, já aloca.
+  // Cria uma aula do diário a; se h >= 0, já aloca.
   adicionar(a, h = -1, s = -1, fixada = false) {
-    const i = this.atr.length
-    this.atr.push(a)
+    const i = this.diario.length
+    this.diario.push(a)
     this.hor.push(-1)
     this.sala.push(-1)
     this.fixada.push(fixada)
@@ -55,14 +55,14 @@ export class Grade {
   colocar(i, h, s = -1) {
     if (this.hor[i] >= 0) throw new Error(`Aula ${i} já está alocada`)
     const { H, inst } = this
-    const a = this.atr[i]
-    const t = inst.atrTurma[a]
+    const a = this.diario[i]
+    const t = inst.diarioTurma[a]
     this.hor[i] = h
     this.sala[i] = s
-    this.porAtribuicao[a].push(i)
+    this.porDiario[a].push(i)
     this.porTurma[t].push(i)
     ;(this.celTurma[t * H + h] ??= []).push(i)
-    for (const p of inst.atrProfs[a]) {
+    for (const p of inst.diarioProfs[a]) {
       this.porProfessor[p].push(i)
       ;(this.celProfessor[p * H + h] ??= []).push(i)
     }
@@ -76,13 +76,13 @@ export class Grade {
     const h = this.hor[i]
     if (h < 0) return
     const { H, inst } = this
-    const a = this.atr[i]
-    const t = inst.atrTurma[a]
+    const a = this.diario[i]
+    const t = inst.diarioTurma[a]
     const s = this.sala[i]
-    retirarDaLista(this.porAtribuicao[a], i)
+    retirarDaLista(this.porDiario[a], i)
     retirarDaLista(this.porTurma[t], i)
     retirarDaLista(this.celTurma[t * H + h], i)
-    for (const p of inst.atrProfs[a]) {
+    for (const p of inst.diarioProfs[a]) {
       retirarDaLista(this.porProfessor[p], i)
       retirarDaLista(this.celProfessor[p * H + h], i)
     }
@@ -143,15 +143,15 @@ export class Grade {
     return this.livre(this.celSala, s, h)
   }
 
-  // A turma aceita mais uma aula da atribuição a no horário h? Só se estiver vazia
+  // A turma aceita mais uma aula do diário a no horário h? Só se estiver vazia
   // ou se todas as aulas ali (e nos tempos que se cruzam) forem de outras
-  // atribuições do mesmo grupo paralelo.
+  // diários do mesmo grupo paralelo.
   turmaAceita(a, h) {
-    const cel = this.aulasDaTurma(this.inst.atrTurma[a], h)
+    const cel = this.aulasDaTurma(this.inst.diarioTurma[a], h)
     if (!cel.length) return true
-    const g = this.inst.atrGrupo[a]
+    const g = this.inst.diarioGrupo[a]
     if (g < 0) return false
-    return cel.every((i) => this.atr[i] !== a && this.inst.atrGrupo[this.atr[i]] === g)
+    return cel.every((i) => this.diario[i] !== a && this.inst.diarioGrupo[this.diario[i]] === g)
   }
 
   // ---------- Fotografia das posições (melhor solução do recozimento) ----------
@@ -160,8 +160,8 @@ export class Grade {
   }
 
   restaurar(foto) {
-    for (let i = 0; i < this.atr.length; i++) this.retirar(i)
-    for (let i = 0; i < this.atr.length; i++)
+    for (let i = 0; i < this.diario.length; i++) this.retirar(i)
+    for (let i = 0; i < this.diario.length; i++)
       if (foto.hor[i] >= 0) this.colocar(i, foto.hor[i], foto.sala[i])
   }
 
@@ -169,12 +169,12 @@ export class Grade {
   exportar() {
     const { problema } = this.inst
     const aulas = []
-    const posicao = new Int32Array(this.atr.length).fill(-1)
-    for (let i = 0; i < this.atr.length; i++) {
+    const posicao = new Int32Array(this.diario.length).fill(-1)
+    for (let i = 0; i < this.diario.length; i++) {
       if (this.hor[i] < 0) continue
       posicao[i] = aulas.length
       aulas.push({
-        atribuicaoId: problema.atribuicoes[this.atr[i]].id,
+        diarioId: problema.diarios[this.diario[i]].id,
         horarioId: this.inst.horarios[this.hor[i]].id,
         salaId: this.sala[i] >= 0 ? problema.salas[this.sala[i]].id : null,
         fixada: this.fixada[i],

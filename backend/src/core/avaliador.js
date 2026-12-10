@@ -1,7 +1,7 @@
 // F2-08 — Avaliador: soma os custos de todas as restrições ativas.
 //
 // Modo completo: avaliarTudo() calcula o custo de cada unidade (professor, turma,
-// sala, atribuição) de cada restrição e guarda num cache.
+// sala, diário) de cada restrição e guarda num cache.
 // Modo incremental: quem altera a grade avisa quais aulas tocou (antes e depois da
 // alteração); calcularVariacao() recalcula só as unidades afetadas e devolve a
 // diferença em relação ao cache. confirmar() grava a diferença; descartar() a
@@ -97,10 +97,10 @@ export class Avaliador {
   tocarAula(i) {
     const g = this.grade
     const { inst } = g
-    const a = g.atr[i]
-    this.tocar('atribuicao', a)
-    this.tocar('turma', inst.atrTurma[a])
-    for (const p of inst.atrProfs[a]) this.tocar('professor', p)
+    const a = g.diario[i]
+    this.tocar('diario', a)
+    this.tocar('turma', inst.diarioTurma[a])
+    for (const p of inst.diarioProfs[a]) this.tocar('professor', p)
     if (g.sala[i] >= 0) this.tocar('sala', g.sala[i])
   }
 

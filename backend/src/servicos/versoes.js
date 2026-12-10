@@ -1,5 +1,5 @@
 // Horários (tabela versao_grade): cenários da grade de um período, com nome.
-// Cada horário tem as próprias atribuições (atribuicao.versao_id), copiadas da
+// Cada horário tem as próprios diários (diario.versao_id), copiadas da
 // oferta do período ou de outro horário ao ser criado. O solver preenche um
 // horário existente; o editor e a avaliação trabalham sobre ele.
 // F3-05, F3-08 e F3-10: gravação do resultado do solver, aulas, avaliação,
@@ -35,7 +35,7 @@ function paraVersao(v) {
     totalAulas: v.total_aulas == null ? undefined : Number(v.total_aulas),
     aulasFixadas: v.aulas_fixadas == null ? undefined : Number(v.aulas_fixadas),
     aulasRevisar: v.aulas_revisar == null ? undefined : Number(v.aulas_revisar),
-    totalAtribuicoes: v.total_atribuicoes == null ? undefined : Number(v.total_atribuicoes),
+    totalDiarios: v.total_diarios == null ? undefined : Number(v.total_diarios),
     aulasPrevistas: v.aulas_previstas == null ? undefined : Number(v.aulas_previstas),
   }
 }
@@ -54,11 +54,8 @@ function consultaVersoes(periodoId) {
         .count('*')
         .where({ versao_id: db.ref('v.id'), revisar: true })
         .as('aulas_revisar'),
-      db('atribuicao').count('*').where('versao_id', db.ref('v.id')).as('total_atribuicoes'),
-      db('atribuicao')
-        .sum('aulas_semanais')
-        .where('versao_id', db.ref('v.id'))
-        .as('aulas_previstas')
+      db('diario').count('*').where('versao_id', db.ref('v.id')).as('total_diarios'),
+      db('diario').sum('aulas_semanais').where('versao_id', db.ref('v.id')).as('aulas_previstas')
     )
 }
 
@@ -85,28 +82,25 @@ async function inserirAulas(trx, versaoId, aulas) {
   }
 }
 
-// Copia as atribuições (com os professores) da oferta do período (origem null) ou
+// Copia os diários (com os professores) da oferta do período (origem null) ou
 // de outro horário para o horário de destino. Devolve o mapa id antigo → id novo.
-// somenteIds: copia só estas atribuições da origem.
-export async function copiarAtribuicoes(
-  trx,
-  periodoId,
-  destinoId,
-  origemId = null,
-  somenteIds = null
-) {
-  const origem = await trx('atribuicao')
+// somenteIds: copia só estes diários da origem.
+export async function copiarDiarios(trx, periodoId, destinoId, origemId = null, somenteIds = null) {
+  const origem = await trx('diario')
     .where({ periodo_id: periodoId })
     .modify((q) => (origemId ? q.where('versao_id', origemId) : q.whereNull('versao_id')))
     .modify((q) => (somenteIds ? q.whereIn('id', somenteIds) : q))
     .orderBy('id')
   const mapa = new Map()
   for (const a of origem) {
-    const [novo] = await trx('atribuicao').insert({
+    const [novo] = await trx('diario').insert({
       periodo_id: periodoId,
       versao_id: destinoId,
+      batcaverna_id: a.batcaverna_id,
       turma_id: a.turma_id,
-      disciplina_id: a.disciplina_id,
+      disciplina: a.disciplina,
+      sigla: a.sigla,
+      tipo_ambiente: a.tipo_ambiente,
       aulas_semanais: a.aulas_semanais,
       tamanho_bloco: a.tamanho_bloco,
       grupo_paralelo: a.grupo_paralelo,
@@ -114,11 +108,11 @@ export async function copiarAtribuicoes(
     mapa.set(a.id, novo)
   }
   if (mapa.size) {
-    const vinculos = await trx('atribuicao_professor').whereIn('atribuicao_id', [...mapa.keys()])
+    const vinculos = await trx('diario_professor').whereIn('diario_id', [...mapa.keys()])
     if (vinculos.length) {
-      await trx('atribuicao_professor').insert(
+      await trx('diario_professor').insert(
         vinculos.map((v) => ({
-          atribuicao_id: mapa.get(v.atribuicao_id),
+          diario_id: mapa.get(v.diario_id),
           professor_id: v.professor_id,
         }))
       )
@@ -148,9 +142,9 @@ export async function copiarDisponibilidade(trx, periodoId, destinoId, origemId 
   return origem.length
 }
 
-// Cria um horário com nome. Sem copiarDe, começa sem aulas, com as atribuições da
+// Cria um horário com nome. Sem copiarDe, começa sem aulas, com os diários da
 // oferta e a disponibilidade padrão do período; com copiarDe, é uma cópia daquele
-// horário (atribuições, disponibilidade e aulas). editorId: quem cria vira o editor.
+// horário (diários, disponibilidade e aulas). editorId: quem cria vira o editor.
 export async function criarVersao(periodoId, { nome, copiarDe = null }, editorId = null) {
   if (copiarDe) return duplicarVersao(periodoId, copiarDe, nome, editorId)
   const periodo = await db('periodo_letivo').where({ id: periodoId }).first('id')
@@ -163,7 +157,7 @@ export async function criarVersao(periodoId, { nome, copiarDe = null }, editorId
       origem: 'manual',
       detalhes: JSON.stringify({ criadoDe: 'oferta' }),
     })
-    await copiarAtribuicoes(trx, periodoId, versaoId)
+    await copiarDiarios(trx, periodoId, versaoId)
     await copiarDisponibilidade(trx, periodoId, versaoId)
     return versaoId
   })
@@ -195,7 +189,7 @@ export async function gravarSolucao(periodoId, versaoId, solucao, { detalhes = {
           } else ocupadas.add(chave)
         }
         return {
-          atribuicao_id: a.atribuicaoId,
+          diario_id: a.diarioId,
           horario_id: a.horarioId,
           sala_id: salaId,
           fixada: false,
@@ -231,15 +225,14 @@ export async function gravarSolucao(periodoId, versaoId, solucao, { detalhes = {
 export async function aulasDaVersao(periodoId, id, ids = null) {
   await buscarVersao(periodoId, id)
   const aulas = await db('aula as au')
-    .join('atribuicao as a', 'a.id', 'au.atribuicao_id')
+    .join('diario as a', 'a.id', 'au.diario_id')
     .join('turma as t', 't.id', 'a.turma_id')
-    .join('disciplina as d', 'd.id', 'a.disciplina_id')
     .leftJoin('sala as s', 's.id', 'au.sala_id')
     .where('au.versao_id', id)
     .modify((q) => (ids ? q.whereIn('au.id', ids) : q))
     .select(
       'au.id',
-      'au.atribuicao_id',
+      'au.diario_id',
       'au.horario_id',
       'au.sala_id',
       'au.fixada',
@@ -247,26 +240,24 @@ export async function aulasDaVersao(periodoId, id, ids = null) {
       'a.turma_id',
       'a.grupo_paralelo',
       't.codigo as turma',
-      'd.sigla',
-      'd.nome as disciplina',
+      'a.sigla',
+      'a.disciplina',
       's.nome as sala'
     )
     .orderBy('au.id')
-  const professores = await db('atribuicao_professor as ap')
+  const professores = await db('diario_professor as ap')
     .join('professor as p', 'p.id', 'ap.professor_id')
-    .whereIn('ap.atribuicao_id', db('aula').where({ versao_id: id }).distinct('atribuicao_id'))
-    .select('ap.atribuicao_id', 'p.id', 'p.nome', 'p.cor')
+    .whereIn('ap.diario_id', db('aula').where({ versao_id: id }).distinct('diario_id'))
+    .select('ap.diario_id', 'p.id', 'p.nome', 'p.cor')
     .orderBy('p.nome')
-  const porAtribuicao = new Map()
+  const porDiario = new Map()
   for (const p of professores) {
-    if (!porAtribuicao.has(p.atribuicao_id)) porAtribuicao.set(p.atribuicao_id, [])
-    porAtribuicao
-      .get(p.atribuicao_id)
-      .push({ id: p.id, nome: p.nome, cor: corDoProfessor(p.id, p.cor) })
+    if (!porDiario.has(p.diario_id)) porDiario.set(p.diario_id, [])
+    porDiario.get(p.diario_id).push({ id: p.id, nome: p.nome, cor: corDoProfessor(p.id, p.cor) })
   }
   return aulas.map((a) => ({
     id: a.id,
-    atribuicaoId: a.atribuicao_id,
+    diarioId: a.diario_id,
     horarioId: a.horario_id,
     salaId: a.sala_id,
     sala: a.sala,
@@ -277,7 +268,7 @@ export async function aulasDaVersao(periodoId, id, ids = null) {
     grupoParalelo: a.grupo_paralelo,
     sigla: a.sigla,
     disciplina: a.disciplina,
-    professores: porAtribuicao.get(a.atribuicao_id) ?? [],
+    professores: porDiario.get(a.diario_id) ?? [],
   }))
 }
 
@@ -290,18 +281,18 @@ export async function avaliarVersao(periodoId, id) {
     incluirInativos: true,
     incluirFixadas: false,
   })
-  const atribuicoes = new Set(problema.atribuicoes.map((a) => a.id))
+  const diarios = new Set(problema.diarios.map((a) => a.id))
   const linhas = await db('aula').where({ versao_id: id }).orderBy('id')
   const avisos = []
   const consideradas = linhas.filter((a) => {
-    if (atribuicoes.has(a.atribuicao_id)) return true
-    avisos.push(`Aula ${a.id} ignorada: a atribuição ${a.atribuicao_id} não tem professor`)
+    if (diarios.has(a.diario_id)) return true
+    avisos.push(`Aula ${a.id} ignorada: o diário ${a.diario_id} não tem professor`)
     return false
   })
   const resultado = avaliarGrade(
     problema,
     consideradas.map((a) => ({
-      atribuicaoId: a.atribuicao_id,
+      diarioId: a.diario_id,
       horarioId: a.horario_id,
       salaId: a.sala_id,
       fixada: !!a.fixada,
@@ -338,16 +329,16 @@ export async function duplicarVersao(periodoId, id, nome, editorId = null) {
       pontuacao_por_restricao: original.pontuacao_por_restricao,
       detalhes: JSON.stringify({ ...(json(original.detalhes) ?? {}), copiaDe: original.id }),
     })
-    // As aulas da cópia apontam para as atribuições copiadas.
-    const mapa = await copiarAtribuicoes(trx, periodoId, versaoId, id)
+    // As aulas da cópia apontam para os diários copiados.
+    const mapa = await copiarDiarios(trx, periodoId, versaoId, id)
     await copiarDisponibilidade(trx, periodoId, versaoId, id)
     const aulas = await trx('aula')
       .where({ versao_id: id })
-      .select('atribuicao_id', 'horario_id', 'sala_id', 'fixada', 'revisar')
+      .select('diario_id', 'horario_id', 'sala_id', 'fixada', 'revisar')
     await inserirAulas(
       trx,
       versaoId,
-      aulas.map((a) => ({ ...a, atribuicao_id: mapa.get(a.atribuicao_id) }))
+      aulas.map((a) => ({ ...a, diario_id: mapa.get(a.diario_id) }))
     )
     return versaoId
   })

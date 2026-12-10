@@ -1,419 +1,515 @@
-// Sincronização Batcaverna → GradeIF pelos vínculos (ver docs/sincronia.md).
+// Sincronização de um período já importado com o calendário dele no Batcaverna.
+// Ver docs/decisoes.md (10/12/2026) e docs/manual-do-gestor.md.
 //
-// Só entram diários de turmas do Batcaverna vinculadas a uma turma do GradeIF; a
-// turma nunca é criada nem alterada aqui (turno, alunos e salas são do GradeIF).
-// Cada disciplina de uma turma vinculada vira, ou atualiza, uma atribuição, e a
-// gravação reaproveita a da planilha de oferta (prévia, horário de destino,
-// histórico e marcação "rever").
-//
-// Regras de conflito combinadas:
-//   professor do diário            → vale o do Batcaverna
-//   diário sem professor           → mantém o do GradeIF, com aviso
-//   atribuição com vários prof.    → não é sobrescrita; aparece como conflito
-//   aulas por semana               → proposta do Batcaverna, mostrada na prévia
-//   aulas geminadas                → as do GradeIF (só diminuem se passarem das aulas)
-//   atribuição só no GradeIF       → nunca apagada; listada
-//   diário ou turma inativos       → nada muda; listados
+// Regras:
+// - Prévia primeiro; a gravação refaz a comparação dentro da transação.
+// - Mudanças de dados vindos de lá (nomes, aulas por semana, professor do diário,
+//   registros novos) entram ao confirmar.
+// - Desativar ou reativar professor e tirar diário da oferta são opcionais e vêm
+//   desmarcados: quem decide é o gestor.
+// - Só a oferta do período muda. Os horários têm cópias próprias dos diários e ficam
+//   como estão; a diferença aparece no selo "difere da oferta".
+// - Campos do GradeIF (código e número de alunos da turma, sigla, ambiente, bloco,
+//   grupo, cor, carga máxima, nível do curso) não são tocados.
+// - Turno da turma: entra sozinho na turma com "turno a definir"; na turma que já tem
+//   turno escolhido no GradeIF, a troca é opcional.
 import { db } from '../db/knex.js'
-import { ErroConflito, ErroValidacao } from '../erros.js'
-import { carregarContexto } from '../importacao/contexto.js'
-import { SITUACAO } from '../importacao/classificacao.js'
-import { relatorioDoArquivo, semIds } from '../importacao/gravacao.js'
+import { ErroConflito, ErroNaoEncontrado } from '../erros.js'
+import { chave } from '../util/texto.js'
+import * as batcaverna from './batcaverna.js'
 import {
-  blocoPadrao,
-  carregar,
-  compararComHorario,
-  gravarNoHorario,
-  gravarOferta,
-  impactoDaOferta,
-  resolverDisciplina,
-  resolverProfessores,
-} from '../importacao/oferta.js'
-import { resumir } from '../importacao/previa.js'
-import { chave, normalizar } from '../importacao/texto.js'
-import { ATIVO, lerCodigoDaTurma, limpo } from './batcaverna.js'
+  codigoDeTurma,
+  lerCalendario,
+  planejarCursos,
+  planejarProfessores,
+  selecionarOferta,
+  siglaNova,
+  turnosDaTurma,
+  turnosDoBatcaverna,
+} from './importacao.js'
 
-export const TITULO = 'Sincronização com o Batcaverna'
-
-const ordenar = (ids) => [...ids].sort((a, b) => a - b)
-const listar = (itens, n = 8) => itens.slice(0, n).join('; ') + (itens.length > n ? '…' : '')
-
-// ---------- Sugestão de vínculo de turma ----------
-
-const PALAVRAS_VAZIAS = new Set(['a', 'o', 'e', 'de', 'da', 'do', 'das', 'dos', 'em', 'curso'])
-
-// Série no texto: "1º BAD" → 1, "Mod 3" → 3, "3º Período – Noturno" → 3.
-export function serieDoTexto(texto) {
-  const m = normalizar(texto).match(/(?:^|\s)(\d{1,2})(?:\s|o\b|$)/)
-  return m ? Number(m[1]) : null
+const limpo = batcaverna.limpo
+const json = (v) => (typeof v === 'string' ? JSON.parse(v) : (v ?? null))
+const dataIso = (v) => {
+  if (!v) return null
+  if (v instanceof Date) return v.toISOString().slice(0, 10)
+  return String(v).slice(0, 10)
 }
 
-// Siglas em maiúsculas no código ("20261.1.TDS.CNT.1191.1N" → TDS; "1º BAD" → BAD).
-const NAO_SIGLAS = new Set(['CNT', 'REG', 'SUP', 'TEC'])
-function siglasDoTexto(texto) {
-  return new Set((limpo(texto).match(/\b[A-Z]{2,6}\b/g) ?? []).filter((s) => !NAO_SIGLAS.has(s)))
+const GRUPOS = [
+  ['periodo', 'Período'],
+  ['cursos', 'Cursos'],
+  ['professores', 'Professores'],
+  ['turmas', 'Turmas'],
+  ['diarios', 'Diários da oferta'],
+]
+
+async function periodoImportado(trx, periodoId) {
+  const periodo = await trx('periodo_letivo').where({ id: periodoId }).first()
+  if (!periodo) throw new ErroNaoEncontrado('Período letivo não encontrado')
+  if (!periodo.batcaverna_id) {
+    throw new ErroConflito(
+      'Este período não veio do Batcaverna; só períodos importados podem ser sincronizados'
+    )
+  }
+  return periodo
 }
 
-// Nomes de curso parecidos, aceitando abreviações ("Téc. Desenv. Sistemas" ×
-// "Técnico em Desenvolvimento de Sistemas").
-export function cursosParecidos(a, b) {
-  const palavras = (t) =>
-    normalizar(t)
-      .split(' ')
-      .filter((p) => p.length >= 3 && !PALAVRAS_VAZIAS.has(p))
-  const [pa, pb] = [palavras(a), palavras(b)]
-  if (!pa.length || !pb.length) return false
-  const casa = (x, y) => x.startsWith(y) || y.startsWith(x)
-  // Todas as palavras do nome mais curto precisam casar: "Técnico em Desenvolvimento
-  // de Sistemas" não casa com "Tecnologia em Análise e Desenvolvimento de Sistemas".
-  const [menor, maior] = pa.length <= pb.length ? [pa, pb] : [pb, pa]
-  return menor.every((p) => maior.some((q) => casa(p, q)))
+async function lerBatcaverna(calendarioId) {
+  const [oferta, professores] = await Promise.all([
+    batcaverna.buscarOferta(calendarioId),
+    batcaverna.listarProfessores(),
+  ])
+  return { oferta, professores }
 }
 
-// Sugere, para cada turma do Batcaverna sem vínculo, a turma do GradeIF:
-//   1) com o mesmo nome (descrição do Batcaverna = código do GradeIF), ou
-//   2) da mesma série e, nesta ordem, com sigla em comum, curso de mesmo nome ou
-//      curso de nome parecido (vale o primeiro critério que achar alguma).
-// Só sugere quando há uma única candidata e ela não serve a outra turma.
-//   externas: [{ id, codigo, descricao, curso }]; locais: [{ id, codigo, curso }]
-export function sugerirTurmas(externas, locais) {
-  const propostas = new Map()
-  for (const e of externas) {
-    const porNome = locais.filter((l) => chave(l.codigo) === chave(limpo(e.descricao)))
-    if (porNome.length === 1) {
-      propostas.set(e.id, { turmaId: porNome[0].id, motivo: 'mesmo nome' })
-      continue
-    }
-    const serie = lerCodigoDaTurma(e.codigo).serie ?? serieDoTexto(e.descricao)
-    if (!serie) continue
-    const siglas = new Set([...siglasDoTexto(e.codigo), ...siglasDoTexto(e.descricao)])
-    const daSerie = locais.filter((l) => serieDoTexto(l.codigo) === serie)
-    const criterios = [
-      ['mesma série e sigla', (l) => [...siglasDoTexto(l.codigo)].some((s) => siglas.has(s))],
-      ['mesma série e curso', (l) => chave(l.curso) === chave(e.curso)],
-      ['mesma série e curso parecido', (l) => cursosParecidos(l.curso, e.curso)],
-    ]
-    for (const [motivo, serve] of criterios) {
-      const candidatas = daSerie.filter(serve)
-      if (!candidatas.length) continue
-      if (candidatas.length === 1) propostas.set(e.id, { turmaId: candidatas[0].id, motivo })
-      break
+// Compara o período com o Batcaverna. Cada mudança tem uma chave estável (para o
+// gestor marcar as opcionais) e a função que a grava.
+export async function montarSincronia(trx, periodo, { oferta, professores }) {
+  const avisos = []
+  const aviso = (mensagem, itens) => avisos.push(itens?.length ? { mensagem, itens } : { mensagem })
+  const mudancas = []
+  const mudar = (grupo, chaveMudanca, texto, aplicar, opcional = false) =>
+    mudancas.push({ grupo, chave: chaveMudanca, texto, aplicar, opcional })
+
+  // Período.
+  const { dados: cal, bloqueios } = lerCalendario(oferta.calendario)
+  const atual = {
+    descricao: periodo.descricao,
+    ano: periodo.ano,
+    semestre: periodo.semestre,
+    inicio: dataIso(periodo.inicio),
+    fim: dataIso(periodo.fim),
+  }
+  const campos = {
+    descricao: 'descrição',
+    ano: 'ano',
+    semestre: 'semestre',
+    inicio: 'início',
+    fim: 'fim',
+  }
+  const novosCampos = {}
+  for (const [campo, rotulo] of Object.entries(campos)) {
+    if (cal[campo] != null && String(cal[campo]) !== String(atual[campo])) {
+      novosCampos[campo] = cal[campo]
+      mudar('periodo', `periodo:${campo}`, `${rotulo}: ${atual[campo]} → ${cal[campo]}`, null)
     }
   }
-  // Turma do GradeIF proposta para mais de uma do Batcaverna: ambígua, não sugere.
-  const usos = new Map()
-  for (const p of propostas.values()) usos.set(p.turmaId, (usos.get(p.turmaId) ?? 0) + 1)
-  for (const [id, p] of propostas) if (usos.get(p.turmaId) > 1) propostas.delete(id)
-  return propostas
-}
+  if (novosCampos.descricao) {
+    const outro = await trx('periodo_letivo')
+      .where({ descricao: novosCampos.descricao })
+      .whereNot({ id: periodo.id })
+      .first()
+    if (outro) bloqueios.push(`Já existe outro período ${novosCampos.descricao} no GradeIF`)
+  }
+  if (Object.keys(novosCampos).length) {
+    mudancas.at(-1).aplicar = (t) =>
+      t('periodo_letivo').where({ id: periodo.id }).update(novosCampos)
+  }
 
-// ---------- Classificação ----------
+  const { diariosAtivos, diariosPorTurma, turmasBc, vazias } = selecionarOferta(oferta)
 
-// Agrupa os diários das turmas vinculadas por turma do GradeIF + disciplina.
-function agruparDiarios(oferta, vinculoDe, turmasLocais) {
-  const turmaExterna = new Map(oferta.turmas.map((t) => [t.id, t]))
-  const grupos = new Map()
-  const semVinculo = new Map() // UUID da turma → { rotulo, diarios } (códigos se repetem)
-  const desativados = []
-  const semAulas = []
-  for (const d of oferta.diarios) {
-    const te = turmaExterna.get(d.turmaId)
-    if (!te) continue
-    const v = vinculoDe.get(te.id)
-    if (v?.ignorado) continue
-    const ativo = d.status === ATIVO && te.status === ATIVO
-    const disciplina = limpo(d.descricao)
-    const turma = v && turmasLocais.get(v.turma_id)
-    if (!turma) {
-      if (ativo) {
-        const rotulo = [limpo(te.codigo), limpo(te.descricao)].filter(Boolean).join(' – ')
-        const n = semVinculo.get(te.id) ?? { rotulo, diarios: 0 }
-        n.diarios++
-        semVinculo.set(te.id, n)
-      }
-      continue
-    }
-    const rotulo = `${turma.codigo} · ${disciplina}`
-    if (!ativo) {
-      desativados.push(rotulo)
-      continue
-    }
-    if (!d.aulasSemana || d.aulasSemana < 1) {
-      semAulas.push(rotulo)
-      continue
-    }
-    const k = `${turma.id}|${chave(disciplina)}`
-    let g = grupos.get(k)
-    if (!g) {
-      g = { turma, disciplina, aulas: d.aulasSemana, professores: [], diarios: 0, semProfessor: 0 }
-      grupos.set(k, g)
-    }
-    g.aulas = Math.max(g.aulas, d.aulasSemana)
-    g.diarios++
-    if (!d.professor) g.semProfessor++
-    else {
-      const p = { siape: limpo(d.professor.siape), nome: limpo(d.professor.nome) }
-      if (!g.professores.some((x) => x.siape === p.siape)) g.professores.push(p)
+  // Cursos.
+  const { cursos, cursoPorBc, semCurso } = await planejarCursos(trx, oferta.cursos, turmasBc)
+  if (semCurso.length) {
+    bloqueios.push(
+      `${semCurso.length} turma(s) sem curso no Batcaverna: ${semCurso.map((t) => limpo(t.descricao)).join(', ')}`
+    )
+  }
+  for (const c of cursos) {
+    if (!c.localId) {
+      mudar('cursos', `curso:novo:${c.bc.id}`, `Novo: ${c.nome} (${c.nivel})`, async (t) => {
+        ;[c.localId] = await t('curso').insert({
+          batcaverna_id: c.bc.id,
+          nome: c.nome,
+          nivel: c.nivel,
+        })
+      })
+    } else if (c.nomeAntes !== c.nome) {
+      mudar('cursos', `curso:nome:${c.bc.id}`, `${c.nomeAntes} → ${c.nome}`, (t) =>
+        t('curso').where({ id: c.localId }).update({ batcaverna_id: c.bc.id, nome: c.nome })
+      )
+    } else {
+      // Ligado agora pelo nome: só grava a ligação.
+      mudancas.push({
+        grupo: 'cursos',
+        chave: `curso:ligar:${c.bc.id}`,
+        oculta: true,
+        aplicar: (t) => t('curso').where({ id: c.localId }).update({ batcaverna_id: c.bc.id }),
+      })
     }
   }
-  return { grupos: [...grupos.values()], semVinculo, desativados, semAulas }
-}
 
-// Linhas da prévia, no formato da importação de oferta (mesmo registro), para
-// reaproveitar impacto, horário de destino e gravação.
-export async function classificarSincronia(trx, periodoId, oferta, vinculos) {
-  const ctx = await carregarContexto(trx, periodoId)
-  const o = await carregar(trx, periodoId, ctx)
-  const turmasLocais = new Map([...o.turmasPorCodigo.values()].map((t) => [t.id, t]))
-  const vinculoDe = new Map(
-    vinculos.filter((v) => v.tipo === 'turma').map((v) => [v.externo_id, v])
+  // Professores.
+  const prof = await planejarProfessores(trx, professores, diariosAtivos, aviso)
+  const ofertaDoPeriodo = () =>
+    trx('diario').where({ periodo_id: periodo.id }).whereNull('versao_id')
+  const diariosPorProfessor = new Map(
+    (
+      await trx('diario_professor as dp')
+        .join('diario as d', 'd.id', 'dp.diario_id')
+        .where('d.periodo_id', periodo.id)
+        .whereNull('d.versao_id')
+        .groupBy('dp.professor_id')
+        .select('dp.professor_id', db.raw('COUNT(*) AS n'))
+    ).map((r) => [r.professor_id, Number(r.n)])
   )
-  const { grupos, semVinculo, desativados, semAulas } = agruparDiarios(
-    oferta,
-    vinculoDe,
-    turmasLocais
-  )
-
-  const linhas = []
-  const semProfessor = []
-  for (const g of grupos) {
-    const erros = []
-    const avisos = []
-    const avisosProfessores = []
-    const disciplina = resolverDisciplina(o, { disciplina: g.disciplina }, erros, avisos)
-    const professores = g.professores.length
-      ? resolverProfessores(
-          o,
-          g.professores.map((p) => p.nome),
-          g.professores.map((p) => p.siape),
-          erros,
-          avisosProfessores
-        )
-      : []
-    const chaveLinha = disciplina
-      ? `${g.turma.codigo} · ${disciplina.sigla} (${disciplina.nome})`
-      : `${g.turma.codigo} · ${g.disciplina}`
-    const numero = linhas.length + 1
-    if (erros.length) {
-      linhas.push({
-        linha: numero,
-        situacao: SITUACAO.REJEITAR,
-        chave: chaveLinha,
-        erros,
-        avisos: [...avisos, ...avisosProfessores],
-        mudancas: [],
+  for (const p of prof.itens) {
+    const dados = { batcaverna_id: p.bc.id, nome: p.nome, siape: p.siape, email: p.email }
+    if (!p.localId) {
+      mudar('professores', `professor:novo:${p.bc.id}`, `Novo: ${p.nome}`, async (t) => {
+        ;[p.localId] = await t('professor').insert({ ...dados, ativo: p.ativoLa })
       })
       continue
     }
-
-    const existente = disciplina.id ? o.atribuicoes.get(`${g.turma.id}|${disciplina.id}`) : null
-    if (existente) existente.vista = true
-    const doGradeif = () =>
-      (existente?.professores ?? []).map((id) => ({ id, nome: o.nomeProfessor.get(id) }))
-
-    let finais
-    if (!professores.length) {
-      // Só diários sem professor: sem atribuição, fica de fora; com ela, mantém.
-      if (!existente) {
-        semProfessor.push(`${g.turma.codigo} · ${g.disciplina}`)
-        continue
-      }
-      finais = doGradeif()
-      avisos.push('Diário sem professor no Batcaverna: mantido o professor do GradeIF')
-    } else {
-      const ids = professores.map((p) => p.id)
-      const iguais =
-        existente && ids.every(Boolean) && ordenar(ids).join() === existente.professores.join()
-      if (existente && existente.professores.length > 1 && !iguais) {
-        finais = doGradeif()
-        avisos.push(
-          `Conflito: no GradeIF a atribuição tem ${existente.professores.length} professores (${finais.map((p) => p.nome).join(', ')}); no Batcaverna, ${professores.map((p) => p.nome).join(', ')}. Os professores não foram alterados`
-        )
-      } else {
-        finais = professores
-        avisos.push(...avisosProfessores)
-        if (g.semProfessor) {
-          avisos.push(
-            `${g.semProfessor} diário(s) desta disciplina ainda sem professor no Batcaverna`
-          )
-        }
-      }
+    const l = p.local
+    const diferencas = []
+    if (l.nome !== p.nome) diferencas.push(`nome ${l.nome} → ${p.nome}`)
+    if ((l.siape ?? null) !== p.siape)
+      diferencas.push(`SIAPE ${l.siape ?? '—'} → ${p.siape ?? '—'}`)
+    if ((l.email ?? null) !== p.email) diferencas.push('e-mail')
+    if (diferencas.length || p.como !== 'id') {
+      const texto = diferencas.length ? `${p.nome}: ${diferencas.join(', ')}` : null
+      mudancas.push({
+        grupo: 'professores',
+        chave: `professor:dados:${p.bc.id}`,
+        texto,
+        oculta: !texto,
+        aplicar: (t) => t('professor').where({ id: p.localId }).update(dados),
+      })
     }
-    if (g.diarios > 1) avisos.push(`${g.diarios} diários do Batcaverna viraram esta atribuição`)
-
-    const tamanhoBloco = existente
-      ? Math.min(existente.tamanhoBloco, g.aulas)
-      : blocoPadrao(g.aulas)
-    const mudancas = []
-    for (const p of finais) {
-      if (p.definirSiape && p.linhaDoSiape === undefined) {
-        p.linhaDoSiape = numero
-        mudancas.push({ campo: `SIAPE de ${p.nome}`, chaveCampo: 'siape', de: '', para: p.siape })
-      }
-    }
-    if (existente) {
-      if (existente.aulasSemanais !== g.aulas)
-        mudancas.push({
-          campo: 'Aulas semanais',
-          chaveCampo: 'aulasSemanais',
-          de: existente.aulasSemanais,
-          para: g.aulas,
-        })
-      if (existente.tamanhoBloco !== tamanhoBloco)
-        mudancas.push({
-          campo: 'Tamanho do bloco',
-          chaveCampo: 'tamanhoBloco',
-          de: existente.tamanhoBloco,
-          para: tamanhoBloco,
-        })
-      const depois = finais.every((p) => p.id) ? ordenar(finais.map((p) => p.id)).join() : null
-      if (depois !== existente.professores.join())
-        mudancas.push({
-          campo: 'Professores',
-          chaveCampo: 'professores',
-          de: doGradeif()
-            .map((p) => p.nome)
-            .join(', '),
-          para: finais.map((p) => p.nome).join(', '),
-        })
-    }
-    linhas.push({
-      linha: numero,
-      situacao: !existente
-        ? SITUACAO.CRIAR
-        : mudancas.length
-          ? SITUACAO.ATUALIZAR
-          : SITUACAO.INALTERADA,
-      chave: chaveLinha,
-      erros: [],
-      avisos,
-      mudancas,
-      registro: {
-        turma: g.turma,
-        disciplina,
-        professores: finais,
-        atribuicao: {
-          id: existente?.id ?? null,
-          aulasSemanais: g.aulas,
-          tamanhoBloco,
-          blocoInformado: false,
-        },
-      },
-    })
-  }
-
-  const avisos = []
-  if (semVinculo.size) {
-    const turmas = [...semVinculo.values()].map((t) => `${t.rotulo} (${t.diarios})`)
-    avisos.push(
-      `${semVinculo.size} turma(s) do Batcaverna com diários ativos ainda sem vínculo ficaram de fora: ${listar(turmas)}. Vincule ou ignore cada uma para trazer os diários.`
-    )
-  }
-  if (semProfessor.length) {
-    avisos.push(
-      `${semProfessor.length} disciplina(s) só com diários sem professor no Batcaverna ficaram de fora: ${listar(semProfessor)}.`
-    )
-  }
-  if (semAulas.length) {
-    avisos.push(
-      `${semAulas.length} diário(s) sem aulas por semana no Batcaverna ficaram de fora: ${listar(semAulas)}.`
-    )
-  }
-  if (desativados.length) {
-    avisos.push(
-      `${desativados.length} diário(s) desativado(s) no Batcaverna; nada muda no GradeIF: ${listar(desativados)}.`
-    )
-  }
-  const vinculadas = new Set([...vinculoDe.values()].map((v) => v.turma_id).filter(Boolean))
-  const fora = [...o.atribuicoes]
-    .filter(([k, a]) => vinculadas.has(Number(k.split('|')[0])) && !a.vista)
-    .map(([, a]) => `${a.turma} · ${a.disciplina}`)
-  if (fora.length) {
-    avisos.push(
-      `${fora.length} atribuição(ões) das turmas vinculadas não têm diário no Batcaverna e continuam cadastradas: ${listar(fora)}.`
-    )
-  }
-
-  return { linhas, avisos }
-}
-
-// ---------- Prévia e confirmação ----------
-
-// versao: horário de destino ({ id, nome }) ou null para só a oferta do período.
-export async function gerarPreviaSincronia(trx, periodoId, oferta, vinculos, opcoes) {
-  const { versao = null, rotulo } = opcoes
-  const { linhas, avisos } = await classificarSincronia(trx, periodoId, oferta, vinculos)
-  const arquivo = {
-    arquivo: rotulo,
-    tipo: 'batcaverna',
-    titulo: TITULO,
-    colunasIgnoradas: [],
-    avisos,
-    linhas,
-    resumo: resumir(linhas),
-  }
-  const aulas = await impactoDaOferta(trx, periodoId, arquivo)
-  let horario = null
-  const aulasDoHorario = []
-  if (versao) {
-    const r = await compararComHorario(trx, versao, arquivo)
-    horario = r.resumo
-    arquivo.horario = r.resumo
-    aulasDoHorario.push(...r.aulas)
-  }
-  const alteracoes =
-    arquivo.resumo.criar +
-    arquivo.resumo.atualizar +
-    (horario ? horario.adicionar + horario.atualizar : 0)
-  return {
-    arquivos: [arquivo],
-    impacto: { aulas: aulas.length, versoes: new Set(aulas.map((a) => a.versao_id)).size },
-    horario,
-    aulasParaRevisar: [...new Set([...aulas.map((a) => a.id), ...aulasDoHorario])],
-    alteracoes,
-    podeConfirmar: arquivo.resumo.rejeitar === 0 && alteracoes > 0,
-  }
-}
-
-// Grava numa transação, refazendo a prévia dentro dela.
-export async function confirmarSincronia({ periodoId, oferta, versao, rotulo, usuarioId }) {
-  return db.transaction(async (trx) => {
-    const vinculos = await trx('vinculo_batcaverna').where({ periodo_id: periodoId })
-    const previa = await gerarPreviaSincronia(trx, periodoId, oferta, vinculos, {
-      versao,
-      rotulo,
-    })
-    if (!previa.podeConfirmar) {
-      if (previa.arquivos[0].resumo.rejeitar) {
-        throw new ErroConflito(
-          'Há linhas rejeitadas; corrija em Dados ou no Batcaverna e sincronize de novo. Nada foi gravado.',
-          semIds(previa)
-        )
-      }
-      throw new ErroValidacao(
-        semIds(previa),
-        'Não há nada a gravar: as atribuições já estão iguais ao Batcaverna.'
+    if (!!l.ativo !== p.ativoLa) {
+      const n = diariosPorProfessor.get(p.localId) ?? 0
+      const texto = p.ativoLa
+        ? `Reativar ${p.nome} (ativo no Batcaverna)`
+        : `Desativar ${p.nome} (afastado ou inativo no Batcaverna${n ? `; tem ${n} diário(s) na oferta, que não mudam` : ''})`
+      mudar(
+        'professores',
+        `professor:${p.ativoLa ? 'reativar' : 'desativar'}:${p.bc.id}`,
+        texto,
+        (t) => t('professor').where({ id: p.localId }).update({ ativo: p.ativoLa }),
+        true
       )
     }
-    const [arquivo] = previa.arquivos
-    await gravarOferta(trx, periodoId, arquivo)
-    if (versao && arquivo.horario) await gravarNoHorario(trx, periodoId, versao.id, arquivo)
-    if (previa.aulasParaRevisar.length) {
-      await trx('aula').whereIn('id', previa.aulasParaRevisar).update({ revisar: true })
+  }
+
+  // Turmas do período.
+  const turmasLocais = await trx('turma').where({ periodo_id: periodo.id })
+  const turmaPorBc = new Map(
+    turmasLocais.filter((t) => t.batcaverna_id).map((t) => [t.batcaverna_id, t])
+  )
+  const codigos = new Set(turmasLocais.map((t) => chave(t.codigo)))
+  const turnos = await trx('turno').where({ periodo_id: periodo.id }).orderBy('ordem')
+  const turnoPorNome = new Map(turnos.map((t) => [chave(t.nome), t.id]))
+  const nomeDoTurno = new Map(turnos.map((t) => [t.id, t.nome]))
+  const nomesDosTurnos = (ids) => ids.map((id) => nomeDoTurno.get(id) ?? '?').join(' e ')
+  const semTurnoNaGrade = []
+  const turmasPlano = new Map() // id de lá → { localId }
+  for (const t of turmasBc) {
+    const curso = cursoPorBc.get(t.cursoId)
+    if (!curso) continue
+    const local = turmaPorBc.get(t.id)
+    const descricao = limpo(t.descricao) || null
+    if (!local) {
+      const item = { localId: null, codigo: codigoDeTurma(t, codigos), siglas: new Set() }
+      turmasPlano.set(t.id, item)
+      const nomes = turnosDaTurma(t)
+      const ids = (nomes ?? []).map((n) => turnoPorNome.get(chave(n))).filter(Boolean)
+      const definidos = Boolean(nomes) && ids.length === nomes.length
+      mudar(
+        'turmas',
+        `turma:nova:${t.id}`,
+        `Nova: ${item.codigo}${definidos ? '' : ' (turno a definir)'}`,
+        async (trx2) => {
+          ;[item.localId] = await trx2('turma').insert({
+            batcaverna_id: t.id,
+            periodo_id: periodo.id,
+            codigo: item.codigo,
+            descricao,
+            curso_id: curso.localId,
+            turnos_permitidos: JSON.stringify(definidos ? ids : turnos.map((x) => x.id)),
+            turnos_definidos: definidos,
+            numero_alunos: 0,
+          })
+        }
+      )
+      continue
     }
-    const [id] = await trx('importacao').insert({
-      periodo_id: periodoId,
-      tipo: 'batcaverna',
-      arquivo: rotulo.slice(0, 255),
-      usuario_id: usuarioId ?? null,
-      criadas: arquivo.resumo.criar,
-      atualizadas: arquivo.resumo.atualizar,
-      rejeitadas: arquivo.resumo.rejeitar,
-      relatorio: JSON.stringify(relatorioDoArquivo(arquivo)),
-    })
-    await trx('vinculo_batcaverna')
-      .where({ periodo_id: periodoId, tipo: 'calendario' })
-      .update({ sincronizado_em: trx.fn.now() })
-    return { ...semIds(previa), importacoes: [id] }
+    const item = { localId: local.id, codigo: local.codigo, siglas: null }
+    turmasPlano.set(t.id, item)
+    const diferencas = {}
+    const textos = []
+    if ((local.descricao ?? null) !== descricao) {
+      diferencas.descricao = descricao
+      textos.push(`descrição ${local.descricao ?? '—'} → ${descricao ?? '—'}`)
+    }
+    if (curso.localId && local.curso_id !== curso.localId) {
+      diferencas.curso_id = curso.localId
+      textos.push(`curso → ${curso.nome}`)
+    }
+    if (!curso.localId) {
+      textos.push(`curso → ${curso.nome}`)
+    }
+    // Turno: só o campo de lá (o texto já foi lido na importação).
+    const nomesLa = turnosDoBatcaverna(t.turno)
+    if (nomesLa) {
+      const ids = nomesLa.map((n) => turnoPorNome.get(chave(n)))
+      const atuais = [...(json(local.turnos_permitidos) ?? [])].sort((a, b) => a - b)
+      const novos = [...ids].sort((a, b) => a - b)
+      if (ids.some((id) => !id)) {
+        semTurnoNaGrade.push(`${local.codigo}: ${nomesLa.join(' e ')}`)
+      } else if (!local.turnos_definidos) {
+        diferencas.turnos_permitidos = JSON.stringify(novos)
+        diferencas.turnos_definidos = true
+        textos.push(`turno a definir → ${nomesLa.join(' e ')}`)
+      } else if (atuais.join() !== novos.join()) {
+        mudar(
+          'turmas',
+          `turma:turno:${t.id}`,
+          `${local.codigo}: turno ${nomesDosTurnos(atuais)} → ${nomesLa.join(' e ')} (o turno atual foi escolhido no GradeIF)`,
+          (trx2) =>
+            trx2('turma')
+              .where({ id: local.id })
+              .update({ turnos_permitidos: JSON.stringify(novos), turnos_definidos: true }),
+          true
+        )
+      }
+    }
+    if (textos.length) {
+      mudar('turmas', `turma:dados:${t.id}`, `${local.codigo}: ${textos.join(', ')}`, (trx2) =>
+        trx2('turma')
+          .where({ id: local.id })
+          .update({ ...diferencas, curso_id: curso.localId })
+      )
+    }
+  }
+  if (semTurnoNaGrade.length) {
+    aviso(
+      'Turmas com turno no Batcaverna que não existe na grade horária do período (ajuste em Turnos e tempos)',
+      semTurnoNaGrade
+    )
+  }
+  // Turmas que saíram do Batcaverna (inativas ou sem diário ativo). Sem aulas em
+  // horário nenhum, podem sair do período (opcional); com aulas, ficam, com aviso.
+  const sairam = turmasLocais.filter((t) => t.batcaverna_id && !turmasPlano.has(t.batcaverna_id))
+  const comAulas = []
+  for (const turma of sairam) {
+    const aulas = Number(
+      (
+        await trx('aula as a')
+          .join('diario as d', 'd.id', 'a.diario_id')
+          .where('d.turma_id', turma.id)
+          .count({ n: '*' })
+          .first()
+      ).n
+    )
+    if (aulas) {
+      comAulas.push(`${turma.codigo} (${aulas} aula(s) em horários)`)
+      continue
+    }
+    mudar(
+      'turmas',
+      `turma:excluir:${turma.batcaverna_id}`,
+      `Tirar do período: ${turma.codigo} (inativa ou sem diário no Batcaverna; os diários dela saem junto)`,
+      async (t) => {
+        await t('indisponibilidade').where({ tipo_recurso: 'turma', recurso_id: turma.id }).delete()
+        await t('turma').where({ id: turma.id }).delete()
+      },
+      true
+    )
+  }
+  if (comAulas.length) {
+    aviso(
+      'Turmas que saíram do Batcaverna mas têm aulas em horários: continuam no período',
+      comAulas
+    )
+  }
+  if (vazias.length) {
+    const novasVazias = vazias.filter((t) => !turmaPorBc.has(t.id))
+    if (novasVazias.length) {
+      aviso(
+        `${novasVazias.length} turma(s) sem diário ativo no Batcaverna ficam de fora`,
+        novasVazias.map((t) => limpo(t.descricao) || limpo(t.codigo))
+      )
+    }
+  }
+
+  // Diários da oferta.
+  const locaisDiarios = await ofertaDoPeriodo()
+  const profsDoDiario = Map.groupBy(
+    await trx('diario_professor').whereIn(
+      'diario_id',
+      locaisDiarios.map((d) => d.id)
+    ),
+    (v) => v.diario_id
+  )
+  const diarioPorBc = new Map(
+    locaisDiarios.filter((d) => d.batcaverna_id).map((d) => [d.batcaverna_id, d])
+  )
+  const siglasPorTurma = Map.groupBy(locaisDiarios, (d) => d.turma_id)
+  const nomeProfessor = new Map(
+    (await trx('professor').select('id', 'nome')).map((p) => [p.id, p.nome])
+  )
+  const vistos = new Set()
+  const conflitos = []
+  const semProfessorLa = []
+  for (const [turmaBcId, lista] of diariosPorTurma) {
+    const turma = turmasPlano.get(turmaBcId)
+    if (!turma) continue
+    for (const d of lista) {
+      const disciplina = limpo(d.descricao).slice(0, 150)
+      const professor = d.professor ? prof.professorPorBc.get(d.professor.id) : null
+      const local = diarioPorBc.get(d.id)
+      const rotulo = `${turma.codigo}: ${disciplina}`
+      if (!(d.aulasSemana > 0)) continue // tratado abaixo, como diário que sai
+      if (!local) {
+        turma.siglas ??= new Set(
+          (siglasPorTurma.get(turma.localId) ?? []).map((x) => chave(x.sigla))
+        )
+        const sigla = siglaNova(disciplina, turma.siglas)
+        mudar(
+          'diarios',
+          `diario:novo:${d.id}`,
+          `Novo: ${rotulo} (${d.aulasSemana} aulas${professor ? `, ${professor.nome}` : ', sem professor'})`,
+          async (t) => {
+            const [id] = await t('diario').insert({
+              batcaverna_id: d.id,
+              periodo_id: periodo.id,
+              turma_id: turma.localId,
+              disciplina,
+              sigla,
+              tipo_ambiente: 'sala',
+              aulas_semanais: d.aulasSemana,
+              tamanho_bloco: 1,
+            })
+            if (professor) {
+              await t('diario_professor').insert({ diario_id: id, professor_id: professor.localId })
+            }
+          }
+        )
+        continue
+      }
+      vistos.add(local.id)
+      const textos = []
+      const campos = {}
+      if (local.disciplina !== disciplina) {
+        campos.disciplina = disciplina
+        textos.push(`nome ${local.disciplina} → ${disciplina}`)
+      }
+      if (local.aulas_semanais !== d.aulasSemana) {
+        campos.aulas_semanais = d.aulasSemana
+        if (local.tamanho_bloco > d.aulasSemana) campos.tamanho_bloco = d.aulasSemana
+        textos.push(`aulas por semana ${local.aulas_semanais} → ${d.aulasSemana}`)
+      }
+      const atuais = (profsDoDiario.get(local.id) ?? []).map((v) => v.professor_id)
+      let trocar = null
+      if (!professor) {
+        if (atuais.length) semProfessorLa.push(rotulo)
+      } else if (atuais.length > 1) {
+        if (!(professor.localId && atuais.includes(professor.localId))) {
+          conflitos.push(`${rotulo}: ${professor.nome} no Batcaverna`)
+        }
+      } else if (atuais[0] !== professor.localId || !professor.localId) {
+        trocar = professor
+        const antes = atuais.length ? nomeProfessor.get(atuais[0]) : 'sem professor'
+        textos.push(`professor ${antes} → ${professor.nome}`)
+      }
+      if (!textos.length) continue
+      mudar('diarios', `diario:dados:${d.id}`, `${rotulo}: ${textos.join(', ')}`, async (t) => {
+        if (Object.keys(campos).length) {
+          await t('diario').where({ id: local.id }).update(campos)
+        }
+        if (trocar) {
+          await t('diario_professor').where({ diario_id: local.id }).delete()
+          await t('diario_professor').insert({
+            diario_id: local.id,
+            professor_id: trocar.localId,
+          })
+        }
+      })
+    }
+  }
+  // Diários da oferta que sairam do Batcaverna (inativos, sem aulas ou de turma que saiu).
+  for (const local of locaisDiarios) {
+    if (!local.batcaverna_id || vistos.has(local.id)) continue
+    const turma = turmasLocais.find((t) => t.id === local.turma_id)
+    mudar(
+      'diarios',
+      `diario:excluir:${local.batcaverna_id}`,
+      `Tirar da oferta: ${turma?.codigo ?? '?'}: ${local.disciplina} (inativo, sem aulas ou fora do Batcaverna)`,
+      async (t) => {
+        await t('diario').where({ id: local.id }).delete()
+      },
+      true
+    )
+  }
+  if (conflitos.length) {
+    aviso(
+      'Diários com vários professores no GradeIF e outro professor no Batcaverna: não mudam (ajuste em Dados)',
+      conflitos
+    )
+  }
+  if (semProfessorLa.length) {
+    aviso('Diários sem professor no Batcaverna: o professor do GradeIF continua', semProfessorLa)
+  }
+
+  return { bloqueios, avisos, mudancas }
+}
+
+function resumo(periodo, plano) {
+  const visiveis = plano.mudancas.filter((m) => !m.oculta)
+  return {
+    periodo: {
+      id: periodo.id,
+      descricao: periodo.descricao,
+      sincronizadoEm: periodo.sincronizado_em ?? null,
+    },
+    podeSincronizar: plano.bloqueios.length === 0,
+    bloqueios: plano.bloqueios,
+    avisos: plano.avisos,
+    totais: {
+      mudancas: visiveis.filter((m) => !m.opcional).length,
+      opcionais: visiveis.filter((m) => m.opcional).length,
+    },
+    grupos: GRUPOS.map(([grupo, titulo]) => ({
+      grupo,
+      titulo,
+      mudancas: visiveis
+        .filter((m) => m.grupo === grupo)
+        .map((m) => ({ chave: m.chave, texto: m.texto, opcional: m.opcional })),
+    })).filter((g) => g.mudancas.length),
+  }
+}
+
+// Prévia: o que a sincronização fará, sem gravar.
+export async function previaSincronia(periodoId) {
+  const periodo = await periodoImportado(db, periodoId)
+  const lido = await lerBatcaverna(periodo.batcaverna_id)
+  return resumo(periodo, await montarSincronia(db, periodo, lido))
+}
+
+// Grava as mudanças obrigatórias e as opcionais escolhidas, numa transação só.
+export async function sincronizar(periodoId, escolhidas = []) {
+  const periodo = await periodoImportado(db, periodoId)
+  const lido = await lerBatcaverna(periodo.batcaverna_id)
+  const marcadas = new Set(escolhidas)
+  return db.transaction(async (trx) => {
+    const atual = await periodoImportado(trx, periodoId)
+    const plano = await montarSincronia(trx, atual, lido)
+    if (plano.bloqueios.length) {
+      throw new ErroConflito(
+        'A sincronização não pode ser feita',
+        plano.bloqueios.map((mensagem) => ({ mensagem }))
+      )
+    }
+    const aplicadas = []
+    for (const m of plano.mudancas) {
+      if (m.opcional && !marcadas.has(m.chave)) continue
+      if (m.aplicar) await m.aplicar(trx)
+      if (!m.oculta) aplicadas.push(m.texto)
+    }
+    await trx('periodo_letivo').where({ id: periodoId }).update({ sincronizado_em: trx.fn.now() })
+    const ignoradas = plano.mudancas.filter((m) => m.opcional && !marcadas.has(m.chave)).length
+    return { aplicadas, ignoradas }
   })
 }

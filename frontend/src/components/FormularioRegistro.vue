@@ -5,7 +5,7 @@
       :key="c.campo"
       :label="c.tipo === 'checkbox' ? undefined : c.rotulo"
       :label-for="`campo-${c.campo}`"
-      :description="c.ajuda"
+      :description="travado(c) ? 'Vem do Batcaverna; corrija lá.' : c.ajuda"
       :state="estado(c.campo)"
       :invalid-feedback="erros[c.campo]"
       class="mb-3"
@@ -15,6 +15,7 @@
         :id="`campo-${c.campo}`"
         v-model="modelo[c.campo]"
         :state="estado(c.campo)"
+        :disabled="travado(c)"
       >
         {{ c.rotulo }}
       </BFormCheckbox>
@@ -25,6 +26,7 @@
         v-model="modelo[c.campo]"
         :options="opcoesDe(c)"
         :state="estado(c.campo)"
+        :disabled="travado(c)"
       />
 
       <template v-else-if="c.tipo === 'checkboxes'">
@@ -109,6 +111,7 @@
         :max="c.max"
         :maxlength="c.tamanho"
         :state="estado(c.campo)"
+        :disabled="travado(c)"
       />
     </BFormGroup>
     <!-- Enter em qualquer campo envia o formulário. -->
@@ -132,6 +135,7 @@ import { normalizar } from '@/utils/texto'
 
 // Formulário genérico guiado pela definição de campos do cadastro
 // (tipos: texto, email, numero, checkbox, select, checkboxes, multiselect, cor).
+// Campos com doBatcaverna: true ficam só leitura quando o registro veio do Batcaverna.
 const props = defineProps({
   campos: { type: Array, required: true },
   // Registro em edição, como veio da API (null no cadastro novo).
@@ -147,6 +151,8 @@ const emit = defineEmits(['enviar'])
 
 const filtros = reactive({})
 
+// Campo que vem do Batcaverna, num registro ligado a ele: só leitura.
+const travado = (c) => Boolean(c.doBatcaverna && props.referencia?.doBatcaverna)
 const estado = (campo) => (props.erros[campo] ? false : null)
 const opcoesDe = (c) => c.opcoes ?? props.opcoes[c.campo] ?? []
 

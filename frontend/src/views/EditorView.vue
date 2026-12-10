@@ -47,9 +47,9 @@
           >↷ Refazer</BButton
         >
         <RouterLink
-          :to="{ name: 'horario-atribuicoes', params: { id } }"
+          :to="{ name: 'horario-diarios', params: { id } }"
           class="btn btn-sm btn-outline-secondary"
-          >Atribuições</RouterLink
+          >Diários</RouterLink
         >
         <BDropdown size="sm" variant="outline-secondary" text="Mais" end>
           <BDropdownItem :to="{ name: 'versao', params: { id } }">Resumo</BDropdownItem>
@@ -268,14 +268,13 @@
                 }}
               </p>
               <ul v-else class="list-unstyled mb-0 lista">
-                <li v-for="f in faltantesVisiveis" :key="f.atribuicaoId">
+                <li v-for="f in faltantesVisiveis" :key="f.diarioId">
                   <button
                     type="button"
                     class="item-lista"
                     :class="{
                       ativo:
-                        selecao?.tipo === 'faltante' &&
-                        selecao.faltante.atribuicaoId === f.atribuicaoId,
+                        selecao?.tipo === 'faltante' && selecao.faltante.diarioId === f.diarioId,
                     }"
                     :style="faixaProfessor(f)"
                     :draggable="editavel"
@@ -298,7 +297,7 @@
             </BTab>
             <BTab id="revisar" :title="`Para revisar (${aRevisar.length})`">
               <p class="small text-body-secondary">
-                Aulas afetadas por uma reimportação. Mova a aula ou marque como revisada.
+                Aulas afetadas por uma correção em Dados. Mova a aula ou marque como revisada.
               </p>
               <p v-if="!aRevisar.length" class="small text-body-secondary mb-0">
                 Nada para revisar.
@@ -421,7 +420,7 @@ const aulas = ref([])
 const avaliacao = ref(null)
 const faltantes = ref([])
 const turmas = ref([])
-const atribuicoes = ref([])
+const diarios = ref([])
 const salas = ref([])
 const restricoes = ref([])
 const indisponiveis = ref(new Map()) // turmaId → Set(horarioId) indisponível neste horário
@@ -448,7 +447,7 @@ async function carregar() {
       http.get(`${base.value}/edicao`),
       http.get(`${periodo}/grade-horaria`),
       http.get(`${periodo}/dados/turmas`),
-      http.get(`${base.value}/atribuicoes`),
+      http.get(`${base.value}/diarios`),
       http.get(`${periodo}/dados/salas`),
       http.get(`${periodo}/restricoes`),
       http.get(`${periodo}/disponibilidade/turmas?versao=${props.id}`),
@@ -460,8 +459,8 @@ async function carregar() {
     faltantes.value = estado.faltantes
     gradeHoraria.value = grade
     turmas.value = t
-    // Atribuições deste horário (não as da oferta): os ids batem com os das aulas.
-    atribuicoes.value = at.atribuicoes
+    // Diários deste horário (não as da oferta): os ids batem com os das aulas.
+    diarios.value = at.diarios
     salas.value = s
     restricoes.value = r
     if (!itensRecurso.value.some((o) => o.value === recursoId.value))
@@ -479,13 +478,13 @@ const recursoId = ref(Number(rota.query.recurso) || null)
 
 const professores = computed(() => {
   const mapa = new Map()
-  for (const a of atribuicoes.value) for (const p of a.professoresDetalhe) mapa.set(p.id, p.nome)
+  for (const a of diarios.value) for (const p of a.professoresDetalhe) mapa.set(p.id, p.nome)
   return [...mapa].map(([id, nome]) => ({ id, nome })).sort((x, y) => x.nome.localeCompare(y.nome))
 })
 
-// Só as turmas que têm atribuição neste horário.
+// Só as turmas que têm diário neste horário.
 const turmasDoHorario = computed(() => {
-  const ids = new Set(atribuicoes.value.map((a) => a.turmaId))
+  const ids = new Set(diarios.value.map((a) => a.turmaId))
   return turmas.value.filter((t) => ids.has(t.id))
 })
 
@@ -677,7 +676,7 @@ function selecionarAula(aula, arrastando = false) {
 
 function selecionarFaltante(f) {
   if (!editavel.value) return
-  if (selecao.value?.tipo === 'faltante' && selecao.value.faltante.atribuicaoId === f.atribuicaoId)
+  if (selecao.value?.tipo === 'faltante' && selecao.value.faltante.diarioId === f.diarioId)
     return limparSelecao()
   selecao.value = { tipo: 'faltante', faltante: f }
   destaque.value = new Set()
@@ -688,14 +687,14 @@ function selecionarFaltante(f) {
   } else if (visao.value !== 'turma' || recursoId.value !== f.turmaId) {
     trocarVisao('turma', f.turmaId)
   }
-  simular({ atribuicaoId: f.atribuicaoId })
+  simular({ diarioId: f.diarioId })
 }
 
 function aoArrastarFaltante(evento, f) {
   evento.dataTransfer.effectAllowed = 'move'
-  evento.dataTransfer.setData('text/plain', `atribuicao:${f.atribuicaoId}`)
+  evento.dataTransfer.setData('text/plain', `diario:${f.diarioId}`)
   arrastandoFaltante.value = true
-  if (selecao.value?.tipo !== 'faltante' || selecao.value.faltante.atribuicaoId !== f.atribuicaoId)
+  if (selecao.value?.tipo !== 'faltante' || selecao.value.faltante.diarioId !== f.diarioId)
     selecionarFaltante(f)
 }
 
@@ -887,7 +886,7 @@ function removerId(original) {
 }
 
 function alocar(f, horarioId, salaId) {
-  const dados = { atribuicaoId: f.atribuicaoId, horarioId, salaId }
+  const dados = { diarioId: f.diarioId, horarioId, salaId }
   let original = null
   registrar(
     `alocar ${f.turma} · ${f.sigla}`,
@@ -903,7 +902,7 @@ function alocar(f, horarioId, salaId) {
 function remover(aula) {
   const original = aula.id
   const dados = {
-    atribuicaoId: aula.atribuicaoId,
+    diarioId: aula.diarioId,
     horarioId: aula.horarioId,
     salaId: aula.salaId,
     fixada: aula.fixada,
@@ -1001,13 +1000,13 @@ function irParaAula(a) {
 // ---------- Violações ----------
 const pesos = computed(() => Object.fromEntries(restricoes.value.map((r) => [r.codigo, r.peso])))
 const aulaPorId = computed(() => new Map(aulas.value.map((a) => [a.id, a])))
-const turmaDaAtribuicao = computed(() => new Map(atribuicoes.value.map((a) => [a.id, a.turmaId])))
+const turmaDaDiario = computed(() => new Map(diarios.value.map((a) => [a.id, a.turmaId])))
 
 function alvoDaViolacao(v) {
   const { tipo, id } = v.recurso ?? {}
   if (tipo === 'turma' || tipo === 'professor' || tipo === 'sala') return { tipo, id }
   const aula = v.aulas.map((x) => aulaPorId.value.get(x)).find(Boolean)
-  const turma = aula?.turmaId ?? turmaDaAtribuicao.value.get(id)
+  const turma = aula?.turmaId ?? turmaDaDiario.value.get(id)
   return turma ? { tipo: 'turma', id: turma } : null
 }
 

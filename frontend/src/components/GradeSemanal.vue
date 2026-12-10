@@ -264,7 +264,7 @@ function paralelas(turno, dia, ordem) {
   return (
     !!grupo &&
     aulas.every((a) => a.grupoParalelo === grupo) &&
-    new Set(aulas.map((a) => a.atribuicaoId)).size === aulas.length
+    new Set(aulas.map((a) => a.diarioId)).size === aulas.length
   )
 }
 

@@ -15,7 +15,7 @@ export class ErroProblema extends Error {
 
 const DIAS = ['', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo']
 
-// Mesmo critério da importação: minúsculo, sem acento, espaços simples.
+// Mesmo critério de Dados: minúsculo, sem acento, espaços simples.
 export const normalizarTipo = (t) =>
   String(t ?? '')
     .normalize('NFD')
@@ -178,11 +178,11 @@ export function criarInstancia(entrada) {
   const idxTurma = indexar(p.turmas, 'Turma', erros)
   const idxProfessor = indexar(p.professores, 'Professor', erros)
   const idxSala = indexar(p.salas, 'Sala', erros)
-  const idxAtribuicao = indexar(p.atribuicoes, 'Atribuição', erros)
+  const idxDiario = indexar(p.diarios, 'Diário', erros)
   const T = p.turmas.length
   const P = p.professores.length
   const S = p.salas.length
-  const A = p.atribuicoes.length
+  const A = p.diarios.length
   const nTurnos = turnos.length
 
   const turmaTurnos = p.turmas.map((t) => {
@@ -197,63 +197,63 @@ export function criarInstancia(entrada) {
   const salaTipo = p.salas.map((s) => normalizarTipo(s.tipo))
   const salaCapacidade = Int32Array.from(p.salas, (s) => s.capacidade)
 
-  // ---------- Atribuições ----------
-  const atrTurma = new Int32Array(A)
-  const atrProfs = []
-  const atrAulas = new Int16Array(A)
-  const atrBloco = new Int16Array(A)
-  const atrGrupo = new Int32Array(A).fill(-1) // grupo paralelo como número; -1 = sem grupo
-  const atrTipo = []
+  // ---------- Diários ----------
+  const diarioTurma = new Int32Array(A)
+  const diarioProfs = []
+  const diarioAulas = new Int16Array(A)
+  const diarioBloco = new Int16Array(A)
+  const diarioGrupo = new Int32Array(A).fill(-1) // grupo paralelo como número; -1 = sem grupo
+  const diarioTipo = []
   const grupos = new Map()
   const partesDoGrupo = new Map()
-  p.atribuicoes.forEach((a, i) => {
+  p.diarios.forEach((a, i) => {
     const t = idxTurma.get(a.turmaId)
-    if (t === undefined) erros.push(`Atribuição ${a.id}: turma ${a.turmaId} não existe`)
-    atrTurma[i] = t ?? 0
-    atrProfs.push(
+    if (t === undefined) erros.push(`Diário ${a.id}: turma ${a.turmaId} não existe`)
+    diarioTurma[i] = t ?? 0
+    diarioProfs.push(
       a.professores.map((id) => {
         const ip = idxProfessor.get(id)
-        if (ip === undefined) erros.push(`Atribuição ${a.id}: professor ${id} não existe`)
+        if (ip === undefined) erros.push(`Diário ${a.id}: professor ${id} não existe`)
         return ip ?? 0
       })
     )
-    atrAulas[i] = a.aulasSemanais
-    atrBloco[i] = Math.max(1, Math.min(a.tamanhoBloco, a.aulasSemanais))
-    atrTipo.push(normalizarTipo(a.tipoAmbiente))
+    diarioAulas[i] = a.aulasSemanais
+    diarioBloco[i] = Math.max(1, Math.min(a.tamanhoBloco, a.aulasSemanais))
+    diarioTipo.push(normalizarTipo(a.tipoAmbiente))
     if (a.grupoParalelo) {
       const chave = `${a.turmaId}|${normalizarTipo(a.grupoParalelo)}`
       if (!grupos.has(chave)) grupos.set(chave, grupos.size)
-      atrGrupo[i] = grupos.get(chave)
+      diarioGrupo[i] = grupos.get(chave)
       partesDoGrupo.set(chave, (partesDoGrupo.get(chave) ?? 0) + 1)
     }
   })
   lancarSeHouver(erros)
 
   // Turma dividida em grupos paralelos: cada parte precisa de sala só para a sua fração.
-  const atrCapacidade = Int32Array.from(p.atribuicoes, (a, i) => {
-    const alunos = turmaAlunos[atrTurma[i]]
+  const diarioCapacidade = Int32Array.from(p.diarios, (a, i) => {
+    const alunos = turmaAlunos[diarioTurma[i]]
     if (!a.grupoParalelo) return alunos
     const partes = partesDoGrupo.get(`${a.turmaId}|${normalizarTipo(a.grupoParalelo)}`)
     return Math.ceil(alunos / partes)
   })
 
-  // Salas que atendem cada atribuição (tipo e capacidade), da menor para a maior.
+  // Salas que atendem cada diário (tipo e capacidade), da menor para a maior.
   // Sem nenhuma compatível, o solver usa as do mesmo tipo ou, por fim, todas, e a
   // R7 aponta o problema.
   const porCapacidade = [...Array(S).keys()].sort((x, y) => salaCapacidade[x] - salaCapacidade[y])
-  const atrSalas = []
-  const atrSemSalaCompativel = new Uint8Array(A)
+  const diarioSalas = []
+  const diarioSemSalaCompativel = new Uint8Array(A)
   for (let a = 0; a < A; a++) {
     const compativeis = porCapacidade.filter(
-      (s) => salaTipo[s] === atrTipo[a] && salaCapacidade[s] >= atrCapacidade[a]
+      (s) => salaTipo[s] === diarioTipo[a] && salaCapacidade[s] >= diarioCapacidade[a]
     )
     if (compativeis.length || S === 0) {
-      atrSalas.push(compativeis)
+      diarioSalas.push(compativeis)
       continue
     }
-    atrSemSalaCompativel[a] = 1
-    const mesmoTipo = porCapacidade.filter((s) => salaTipo[s] === atrTipo[a])
-    atrSalas.push(mesmoTipo.length ? mesmoTipo.reverse() : [...porCapacidade].reverse())
+    diarioSemSalaCompativel[a] = 1
+    const mesmoTipo = porCapacidade.filter((s) => salaTipo[s] === diarioTipo[a])
+    diarioSalas.push(mesmoTipo.length ? mesmoTipo.reverse() : [...porCapacidade].reverse())
   }
 
   // ---------- Indisponibilidades ----------
@@ -300,10 +300,10 @@ export function criarInstancia(entrada) {
   const fixadas = []
   const fixadasPorAtr = Array.from({ length: A }, () => [])
   for (const f of p.aulasFixadas) {
-    const a = idxAtribuicao.get(f.atribuicaoId)
+    const a = idxDiario.get(f.diarioId)
     const h = idxHorario.get(f.horarioId)
     const s = f.salaId == null ? -1 : idxSala.get(f.salaId)
-    if (a === undefined) erros.push(`Aula fixada: atribuição ${f.atribuicaoId} não existe`)
+    if (a === undefined) erros.push(`Aula fixada: diário ${f.diarioId} não existe`)
     if (h === undefined) erros.push(`Aula fixada: horário ${f.horarioId} não existe`)
     if (s === undefined) erros.push(`Aula fixada: sala ${f.salaId} não existe`)
     if (a === undefined || h === undefined || s === undefined) continue
@@ -312,9 +312,9 @@ export function criarInstancia(entrada) {
     fixadasPorAtr[a].push(fixada)
   }
   for (let a = 0; a < A; a++)
-    if (fixadasPorAtr[a].length > atrAulas[a])
+    if (fixadasPorAtr[a].length > diarioAulas[a])
       erros.push(
-        `Atribuição ${p.atribuicoes[a].id}: ${fixadasPorAtr[a].length} aulas fixadas para ${atrAulas[a]} aulas semanais`
+        `Diário ${p.diarios[a].id}: ${fixadasPorAtr[a].length} aulas fixadas para ${diarioAulas[a]} aulas semanais`
       )
   lancarSeHouver(erros)
 
@@ -340,15 +340,15 @@ export function criarInstancia(entrada) {
     turmaAlunos,
     salaTipo,
     salaCapacidade,
-    atrTurma,
-    atrProfs,
-    atrAulas,
-    atrBloco,
-    atrGrupo,
-    atrTipo,
-    atrCapacidade,
-    atrSalas,
-    atrSemSalaCompativel,
+    diarioTurma,
+    diarioProfs,
+    diarioAulas,
+    diarioBloco,
+    diarioGrupo,
+    diarioTipo,
+    diarioCapacidade,
+    diarioSalas,
+    diarioSemSalaCompativel,
     indisp,
     fixadas,
     fixadasPorAtr,
@@ -360,9 +360,9 @@ export function criarInstancia(entrada) {
       turma: idxTurma,
       professor: idxProfessor,
       sala: idxSala,
-      atribuicao: idxAtribuicao,
+      diario: idxDiario,
     },
-    tamanho: { professor: P, turma: T, sala: S, atribuicao: A },
+    tamanho: { professor: P, turma: T, sala: S, diario: A },
 
     // ---------- Rótulos para mensagens ----------
     rotuloHorario(h) {
@@ -370,22 +370,25 @@ export function criarInstancia(entrada) {
       return `${DIAS[horDia[h]]}, ${horOrdem[h]}º tempo (${turno})`
     },
     rotuloDia: (d) => DIAS[d],
-    rotuloAtribuicao(a) {
-      const atr = p.atribuicoes[a]
-      return atr.rotulo ?? `${p.turmas[atrTurma[a]].codigo} · disciplina ${atr.disciplinaId}`
+    rotuloDiario(a) {
+      const diario = p.diarios[a]
+      return (
+        diario.rotulo ??
+        `${p.turmas[diarioTurma[a]].codigo} · ${diario.sigla ?? `diário ${diario.id}`}`
+      )
     },
     rotuloRecurso(tipo, r) {
       if (tipo === 'professor') return `professor ${p.professores[r].nome}`
       if (tipo === 'turma') return `turma ${p.turmas[r].codigo}`
       if (tipo === 'sala') return `sala ${p.salas[r].nome}`
-      return inst.rotuloAtribuicao(r)
+      return inst.rotuloDiario(r)
     },
     idRecurso(tipo, r) {
       const lista = {
         professor: p.professores,
         turma: p.turmas,
         sala: p.salas,
-        atribuicao: p.atribuicoes,
+        diario: p.diarios,
       }[tipo]
       return lista[r].id
     },

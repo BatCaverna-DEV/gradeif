@@ -6,11 +6,11 @@
         <span class="selo"><i class="bi bi-mortarboard" /> IFMA Campus Coelho Neto</span>
         <h2>Horários do campus, montados com menos esforço.</h2>
         <p>
-          Importe a oferta, informe as disponibilidades e deixe o GradeIF propor a grade. Depois é
+          Cadastre a oferta, informe as disponibilidades e deixe o GradeIF propor a grade. Depois é
           só ajustar, comparar e publicar.
         </p>
         <ul>
-          <li><i class="bi bi-cloud-arrow-up" /> Importação da oferta e dos professores</li>
+          <li><i class="bi bi-database" /> Cadastro da oferta e dos professores</li>
           <li><i class="bi bi-magic" /> Geração automática respeitando as restrições</li>
           <li><i class="bi bi-grid-3x3-gap" /> Editor com arrastar e soltar</li>
           <li><i class="bi bi-file-earmark-pdf" /> PDFs por turma, professor e sala</li>

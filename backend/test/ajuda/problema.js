@@ -35,7 +35,7 @@ export function problemaBase(extra = {}) {
       { id: 2, nome: 'Sala 2', tipo: 'sala', capacidade: 40 },
       { id: 3, nome: 'Lab', tipo: 'laboratorio', capacidade: 20 },
     ],
-    atribuicoes: [
+    diarios: [
       {
         id: 1,
         turmaId: 1,
@@ -88,8 +88,8 @@ export function problemaBase(extra = {}) {
 }
 
 // Aula no formato da solução.
-export const aula = (atribuicaoId, dia, turno, tempo, salaId = 1) => ({
-  atribuicaoId,
+export const aula = (diarioId, dia, turno, tempo, salaId = 1) => ({
+  diarioId,
   horarioId: h(dia, turno, tempo),
   salaId,
 })

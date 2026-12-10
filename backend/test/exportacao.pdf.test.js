@@ -49,7 +49,7 @@ function montarDados({ publicada = true } = {}) {
   const aula = (turma, d, t, o, k, prof) =>
     aulas.push({
       id: aulas.length + 1,
-      atribuicaoId: aulas.length + 1,
+      diarioId: aulas.length + 1,
       horarioId: hId(d, t, o),
       salaId: sala.id,
       sala: sala.nome,
@@ -70,7 +70,7 @@ function montarDados({ publicada = true } = {}) {
   for (const d of dias) for (let o = 1; o <= 4; o++) aula(turmas[1], d, 3, o, 2, professor)
   aula(turmas[1], 1, 1, 1, 4, professor)
   return {
-    periodo: { id: 1, nome: '2027.1' },
+    periodo: { id: 1, descricao: '2027.1' },
     versao: { id: 1, nome: 'Horário v3', publicada },
     gradeHoraria: {
       dias,

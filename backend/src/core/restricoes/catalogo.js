@@ -17,7 +17,7 @@ export const CATALOGO = Object.freeze([
     codigo: 'R2',
     tipo: TIPO.RIGIDA,
     nome: 'Choque de turma',
-    descricao: 'Uma turma não tem duas aulas no mesmo horário, salvo atribuições paralelas',
+    descricao: 'Uma turma não tem duas aulas no mesmo horário, salvo diários paralelos',
   },
   {
     codigo: 'R3',
@@ -29,7 +29,7 @@ export const CATALOGO = Object.freeze([
     codigo: 'R4',
     tipo: TIPO.RIGIDA,
     nome: 'Carga semanal',
-    descricao: 'Toda atribuição recebe exatamente suas aulas semanais',
+    descricao: 'Todo diário recebe exatamente suas aulas semanais',
   },
   {
     codigo: 'R5',

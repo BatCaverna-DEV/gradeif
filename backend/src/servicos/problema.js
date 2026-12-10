@@ -1,12 +1,12 @@
 // F2-16 — Montador do problema: exporta os dados de um período para o JSON do
 // núcleo (src/core/problema.js). É a única ponte entre banco e solver.
 //
-// Professores e salas inativos ficam de fora. Uma atribuição cujos professores
+// Professores e salas inativos ficam de fora. Um diário cujos professores
 // estão todos inativos também fica de fora; cada exclusão vira um aviso.
 // Com incluirInativos (avaliação de uma versão já gravada), entra tudo: a versão
 // pode ter aulas de professores e salas que foram desativados depois.
 //
-// Atribuições: com versaoId, as do horário (cada horário tem as suas); sem ele, as
+// Diários: com versaoId, as do horário (cada horário tem as suas); sem ele, as
 // da oferta do período. incluirFixadas leva as aulas fixadas do horário como dado
 // (regeração parcial); a avaliação não precisa delas.
 
@@ -35,32 +35,30 @@ export async function montarProblema(
     .orderBy(['dia_semana', 'turno_id', 'ordem'])
   const turmas = await db('turma').where({ periodo_id: periodoId }).orderBy('codigo')
 
-  const atribuicoes = await db('atribuicao as a')
+  const diarios = await db('diario as a')
     .modify(doEscopo('a.versao_id'))
     .join('turma as t', 't.id', 'a.turma_id')
-    .join('disciplina as d', 'd.id', 'a.disciplina_id')
     .where('a.periodo_id', periodoId)
     .select(
       'a.id',
       'a.turma_id',
-      'a.disciplina_id',
       'a.aulas_semanais',
       'a.tamanho_bloco',
       'a.grupo_paralelo',
       't.codigo as turma',
-      'd.sigla',
-      'd.tipo_ambiente'
+      'a.sigla',
+      'a.tipo_ambiente'
     )
-    .orderBy(['t.codigo', 'd.sigla'])
-  const vinculos = await db('atribuicao_professor as ap')
-    .join('atribuicao as a', 'a.id', 'ap.atribuicao_id')
+    .orderBy(['t.codigo', 'a.sigla'])
+  const vinculos = await db('diario_professor as ap')
+    .join('diario as a', 'a.id', 'ap.diario_id')
     .join('professor as p', 'p.id', 'ap.professor_id')
     .where('a.periodo_id', periodoId)
     .modify(doEscopo('a.versao_id'))
-    .select('ap.atribuicao_id', 'p.id', 'p.nome', 'p.carga_maxima_semanal', 'p.ativo')
+    .select('ap.diario_id', 'p.id', 'p.nome', 'p.carga_maxima_semanal', 'p.ativo')
 
   const professores = new Map()
-  const profsDaAtribuicao = new Map()
+  const profsDaDiario = new Map()
   for (const v of vinculos) {
     if (!v.ativo && !incluirInativos) continue
     professores.set(v.id, {
@@ -68,26 +66,26 @@ export async function montarProblema(
       nome: v.nome,
       cargaMaximaSemanal: v.carga_maxima_semanal,
     })
-    if (!profsDaAtribuicao.has(v.atribuicao_id)) profsDaAtribuicao.set(v.atribuicao_id, [])
-    profsDaAtribuicao.get(v.atribuicao_id).push(v.id)
+    if (!profsDaDiario.has(v.diario_id)) profsDaDiario.set(v.diario_id, [])
+    profsDaDiario.get(v.diario_id).push(v.id)
   }
   const inativos = new Map()
   for (const v of vinculos) if (!v.ativo && !incluirInativos) inativos.set(v.id, v.nome)
   for (const nome of new Set(inativos.values()))
     avisos.push(`Professor inativo fora da geração: ${nome}`)
 
-  const listaAtribuicoes = []
-  for (const a of atribuicoes) {
+  const listaDiarios = []
+  for (const a of diarios) {
     const rotulo = `${a.turma} · ${a.sigla}`
-    const profs = profsDaAtribuicao.get(a.id) ?? []
+    const profs = profsDaDiario.get(a.id) ?? []
     if (!profs.length) {
-      avisos.push(`Atribuição ${rotulo} fora da geração: nenhum professor ativo`)
+      avisos.push(`Diário ${rotulo} fora da geração: nenhum professor ativo`)
       continue
     }
-    listaAtribuicoes.push({
+    listaDiarios.push({
       id: a.id,
       turmaId: a.turma_id,
-      disciplinaId: a.disciplina_id,
+      sigla: a.sigla,
       rotulo,
       tipoAmbiente: a.tipo_ambiente,
       professores: profs,
@@ -96,12 +94,12 @@ export async function montarProblema(
       grupoParalelo: a.grupo_paralelo ?? null,
     })
   }
-  if (!listaAtribuicoes.length) {
+  if (!listaDiarios.length) {
     throw new ErroValidacao(
       [],
       versaoId
-        ? 'O horário não tem atribuições com professor ativo para gerar a grade'
-        : 'O período não tem atribuições com professor ativo para gerar a grade'
+        ? 'O horário não tem diários com professor ativo para gerar a grade'
+        : 'O período não tem diários com professor ativo para gerar a grade'
     )
   }
 
@@ -117,17 +115,17 @@ export async function montarProblema(
   // Aulas fixadas do horário (regeração parcial).
   let aulasFixadas = []
   if (versaoId && incluirFixadas) {
-    const idsAtribuicoes = new Set(listaAtribuicoes.map((a) => a.id))
+    const idsDiarios = new Set(listaDiarios.map((a) => a.id))
     const idsSalas = new Set(salas.map((s) => s.id))
     aulasFixadas = (await db('aula').where({ versao_id: versaoId, fixada: true }))
-      .filter((a) => idsAtribuicoes.has(a.atribuicao_id))
+      .filter((a) => idsDiarios.has(a.diario_id))
       .map((a) => ({
-        atribuicaoId: a.atribuicao_id,
+        diarioId: a.diario_id,
         horarioId: a.horario_id,
         salaId: a.sala_id != null && idsSalas.has(a.sala_id) ? a.sala_id : null,
         fixada: true,
       }))
-    const totalAulas = listaAtribuicoes.reduce((s, a) => s + a.aulasSemanais, 0)
+    const totalAulas = listaDiarios.reduce((s, a) => s + a.aulasSemanais, 0)
     if (totalAulas > 0 && aulasFixadas.length >= totalAulas) {
       avisos.push(
         'Todas as aulas deste horário estão fixadas: a geração não tem o que mudar. ' +
@@ -155,7 +153,7 @@ export async function montarProblema(
       })),
       professores: [...professores.values()],
       salas: salas.map((s) => ({ id: s.id, nome: s.nome, tipo: s.tipo, capacidade: s.capacidade })),
-      atribuicoes: listaAtribuicoes,
+      diarios: listaDiarios,
       indisponibilidades: indisponibilidades.map((i) => ({
         tipoRecurso: i.tipo_recurso,
         recursoId: i.recurso_id,

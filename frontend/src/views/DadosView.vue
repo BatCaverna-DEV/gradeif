@@ -3,8 +3,8 @@
     <header class="mb-3">
       <h1 class="h3 mb-0">Dados</h1>
       <p class="text-body-secondary mb-0">
-        Consulta e correção pontual. Para cargas grandes, corrija a planilha e use a
-        <RouterLink :to="{ name: 'importacao' }">importação</RouterLink>.
+        Professores, turmas e diários vêm do Batcaverna. Aqui eles são consultados e completados com
+        o que só o GradeIF usa (turnos, alunos, sigla, ambiente, bloco, cor, carga).
       </p>
     </header>
 
@@ -28,14 +28,9 @@
       <BCard no-body>
         <BTabs v-model="aba" card nav-wrapper-class="px-2 pt-2">
           <BTab v-for="e in ENTIDADES" :id="e.chave" :key="e.chave" :title="tituloDaAba(e)">
-            <div v-if="e.novo" class="mb-2">
-              <BButton size="sm" variant="primary" @click="abrirCriacao(e)">{{
-                e.novo.rotulo
-              }}</BButton>
-            </div>
             <p v-if="e.compartilhado" class="small text-body-secondary">
               Cadastro compartilhado por todos os períodos. As contagens da tabela se referem ao
-              período {{ periodo.nome }}.
+              período {{ periodo.descricao }}.
             </p>
             <BAlert :model-value="!!estado[e.chave].erro" variant="danger">{{
               estado[e.chave].erro
@@ -47,11 +42,6 @@
               :campos-busca="e.busca"
               :carregando="estado[e.chave].carregando"
               :placeholder="e.placeholder"
-              :texto-vazio="
-                e.novo
-                  ? `Nenhum registro. Use o botão ${e.novo.rotulo} ou a importação de planilhas.`
-                  : undefined
-              "
               @editar="abrirEdicao(e, $event)"
               @excluir="pedirExclusao(e, $event)"
             >
@@ -111,13 +101,13 @@
                   v-if="item.turnosDefinidos === false"
                   variant="warning"
                   class="ms-1"
-                  title="Importada pela oferta sem a coluna Turno; corrija e salve"
+                  title="Turno ainda não confirmado; corrija e salve"
                   >turno a definir</BBadge
                 >
               </template>
               <template #cell(disciplina)="{ item }">
-                {{ item.disciplina }}
-                <span class="small text-body-secondary d-block">{{ item.disciplinaNome }}</span>
+                {{ item.sigla }}
+                <span class="small text-body-secondary d-block">{{ item.disciplina }}</span>
               </template>
               <template #cell(professoresDetalhe)="{ item }">
                 {{ item.professoresDetalhe.map((p) => p.nome).join(', ') }}
@@ -138,17 +128,7 @@
     >
       <BAlert :model-value="!!edicao.erro" variant="danger" class="small">{{ edicao.erro }}</BAlert>
       <BAlert :model-value="!!edicao.entidade?.compartilhado" variant="info" class="small">
-        {{
-          edicao.id
-            ? 'Esta correção vale para todos os períodos.'
-            : edicao.entidade?.chave === 'professores'
-              ? 'O cadastro vale para todos os períodos. SIAPE e e-mail são opcionais; o nome não pode repetir o de outro professor.'
-              : edicao.entidade?.chave === 'disciplinas'
-                ? 'A disciplina vale para todos os períodos. Sem sigla, ela é gerada pelas iniciais do nome; sigla e nome não podem repetir.'
-                : edicao.entidade?.chave === 'salas'
-                  ? 'A sala vale para todos os períodos. O nome não pode repetir o de outra sala, e o tipo deve coincidir com o tipo de ambiente das disciplinas que vão usá-la.'
-                  : 'Esta correção vale para todos os períodos.'
-        }}
+        Esta correção vale para todos os períodos.
       </BAlert>
       <FormularioRegistro
         v-if="edicao.entidade"
@@ -161,16 +141,16 @@
       >
         <template #sem-opcoes="{ campo }">
           <template v-if="campo === 'turnos'">
-            O período {{ periodo?.nome }} ainda não tem turnos. Cadastre-os em
+            O período {{ periodo?.descricao }} ainda não tem turnos. Cadastre-os em
             <RouterLink v-if="periodo" :to="{ name: 'grade-horaria', params: { id: periodo.id } }"
               >Turnos e tempos de aula</RouterLink
             >
-            e depois volte para cadastrar a turma.
+            e depois volte para corrigir a turma.
           </template>
           <template v-else>Nenhuma opção disponível.</template>
         </template>
       </FormularioRegistro>
-      <p v-if="edicao.id" class="small text-body-secondary mb-0">
+      <p class="small text-body-secondary mb-0">
         Mudanças que afetam aulas já alocadas marcam essas aulas para revisão no editor de grade.
       </p>
     </BModal>
@@ -195,7 +175,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BAlert, BBadge, BButton, BCard, BModal, BTab, BTabs } from 'bootstrap-vue-next'
+import { BAlert, BBadge, BCard, BModal, BTab, BTabs } from 'bootstrap-vue-next'
 import { http, mensagemDeErro } from '@/api/http'
 import { usePeriodoStore } from '@/stores/periodo'
 import TabelaDados from '@/components/TabelaDados.vue'
@@ -299,8 +279,8 @@ const edicao = reactive({
 
 async function abrirEdicao(entidade, item) {
   sucesso.value = ''
-  // A lista de professores alimenta o seletor das atribuições.
-  if (entidade.chave === 'atribuicoes') await carregar('professores')
+  // A lista de professores alimenta o seletor dos diários.
+  if (entidade.chave === 'diarios') await carregar('professores')
   const dados = {}
   for (const c of entidade.formulario) {
     const v = item[c.origem ?? c.campo]
@@ -313,23 +293,6 @@ async function abrirEdicao(entidade, item) {
     titulo: `Corrigir ${entidade.rotulo(item)}`,
     dados,
     referencia: item,
-    erro: '',
-    errosCampos: {},
-    salvando: false,
-  })
-}
-
-// Cadastro manual (professores, turmas, disciplinas e salas): o mesmo formulário,
-// sem registro de origem.
-function abrirCriacao(entidade) {
-  sucesso.value = ''
-  Object.assign(edicao, {
-    visivel: true,
-    entidade,
-    id: null,
-    titulo: entidade.novo.rotulo,
-    dados: { ...entidade.novo.valores },
-    referencia: null,
     erro: '',
     errosCampos: {},
     salvando: false,
@@ -350,22 +313,6 @@ async function salvar() {
   edicao.errosCampos = {}
   const { entidade, id } = edicao
   try {
-    if (id == null) {
-      const r = await http.post(`${base.value}/${entidade.chave}`, corpoDaEdicao())
-      estado[entidade.chave].itens = [...estado[entidade.chave].itens, r.registro].sort((a, b) =>
-        String(a.nome ?? a.codigo ?? '').localeCompare(String(b.nome ?? b.codigo ?? ''))
-      )
-      edicao.visivel = false
-      sucesso.value =
-        entidade.chave === 'turmas'
-          ? `Cadastrada a ${entidade.rotulo(r.registro)} no período ${periodo.value.nome}. Inclua as disciplinas dela nas atribuições de cada horário.`
-          : entidade.chave === 'disciplinas'
-            ? `Cadastrada a disciplina ${entidade.rotulo(r.registro)}. Ela já pode ser escolhida nas atribuições dos horários.`
-            : entidade.chave === 'salas'
-              ? `Cadastrada a ${entidade.rotulo(r.registro)}. Ela já pode ser escolhida no editor de grade e entra nas próximas gerações.`
-              : `Cadastrado: ${entidade.rotulo(r.registro)}. Ele já pode ser escolhido nas atribuições.`
-      return
-    }
     const r = await http.put(`${base.value}/${entidade.chave}/${id}`, corpoDaEdicao())
     const lista = estado[entidade.chave].itens
     const i = lista.findIndex((x) => x.id === id)

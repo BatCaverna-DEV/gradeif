@@ -1,4 +1,4 @@
-// Normalização de texto usada na importação.
+// Normalização de texto: comparação de nomes, códigos e siglas (Dados e períodos).
 
 const ACENTOS = /[̀-ͯ]/g
 
@@ -32,19 +32,22 @@ export function tipoAmbiente(texto) {
   return valor || 'sala'
 }
 
-// Lista de nomes de pessoas: só separadores explícitos, porque " e " aparece no
-// meio de nomes ("Ana Paula e Silva").
-export function separarNomes(texto) {
-  return String(texto ?? '')
-    .split(/[,;/|\n]/)
-    .map((parte) => parte.trim())
-    .filter(Boolean)
-}
+const PALAVRAS_VAZIAS = new Set(
+  'a o as os e de da do das dos em no na nos nas para por com ao aos à um uma'.split(' ')
+)
+const ROMANOS = /^(i|ii|iii|iv|v|vi|vii|viii|ix|x)$/
 
-// Lista escrita numa célula: "M, V", "1234567; 7654321", "Matutino e Noturno".
-export function separarLista(texto) {
-  return String(texto ?? '')
-    .split(/[,;/|\n]|\s+e\s+/i)
-    .map((parte) => parte.trim())
-    .filter(Boolean)
+// Sigla de uma disciplina nova: "Desenvolvimento de Sistemas Web II" → "DSWII";
+// "Interação Humano-Computador" → "IHC".
+export function siglaDe(nome) {
+  const palavras = normalizar(nome)
+    .split(' ')
+    .filter((p) => p && !PALAVRAS_VAZIAS.has(p))
+  let sigla = ''
+  for (const p of palavras) {
+    if (ROMANOS.test(p) || /^\d+$/.test(p)) sigla += p.toUpperCase()
+    else sigla += p[0].toUpperCase()
+  }
+  if (sigla.length < 2) sigla = (palavras[0] ?? 'DISC').slice(0, 4).toUpperCase()
+  return sigla.slice(0, 16)
 }

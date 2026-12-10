@@ -27,7 +27,7 @@ try {
   for (const a of avisos) console.warn(`Aviso: ${a}`)
   console.log(
     `${problema.turmas.length} turmas, ${problema.professores.length} professores, ` +
-      `${problema.atribuicoes.length} atribuições, ${problema.horarios.length} horários → ${arquivo}`
+      `${problema.diarios.length} diários, ${problema.horarios.length} horários → ${arquivo}`
   )
 } catch (erro) {
   console.error(erro.message)

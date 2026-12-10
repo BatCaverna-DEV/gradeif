@@ -1,5 +1,5 @@
 <!--
-  Atribuições de um horário: professor, aulas, bloco e grupo de cada disciplina
+  Diários de um horário: professor, aulas, bloco e grupo de cada disciplina
   de cada turma, só neste horário. A oferta do período e os outros horários não mudam.
 -->
 <template>
@@ -7,19 +7,12 @@
     <header class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
       <div>
         <RouterLink :to="{ name: 'versoes' }" class="small">← Horários</RouterLink>
-        <h1 class="h3 mb-0">Atribuições · {{ versao?.nome ?? '' }}</h1>
+        <h1 class="h3 mb-0">Diários · {{ versao?.nome ?? '' }}</h1>
         <p class="text-body-secondary mb-0">
-          Valem só para este horário. A oferta importada e os outros horários não mudam.
+          Valem só para este horário. A oferta do período e os outros horários não mudam.
         </p>
       </div>
       <div v-if="versao" class="d-flex flex-wrap gap-2">
-        <RouterLink
-          v-if="editavel"
-          :to="{ name: 'importacao', query: { horario: id } }"
-          class="btn btn-sm btn-outline-primary"
-          title="Importa a planilha de oferta e gera as atribuições neste horário"
-          >Importar planilha</RouterLink
-        >
         <RouterLink
           :to="{ name: 'disponibilidade', query: { horario: id } }"
           class="btn btn-sm btn-outline-secondary"
@@ -65,25 +58,17 @@
       variant="secondary"
       class="small"
     >
-      O horário já tem aulas na grade. Mudar uma atribuição não move as aulas: as que ficarem a
-      mais, a menos ou em conflito aparecem como violações e podem ser ajustadas no editor ou numa
-      nova geração.
+      O horário já tem aulas na grade. Mudar um diário não move as aulas: as que ficarem a mais, a
+      menos ou em conflito aparecem como violações e podem ser ajustadas no editor ou numa nova
+      geração.
     </BAlert>
-
-    <div v-if="editavel" class="d-flex flex-wrap gap-2 mb-2">
-      <BButton size="sm" variant="primary" @click="abrirNovaAtribuicao()">Nova atribuição</BButton>
-      <BButton size="sm" variant="outline-primary" @click="abrirNovaTurma">Nova turma</BButton>
-      <span class="small text-body-secondary align-self-center">
-        A turma vale para o semestre inteiro; a atribuição, só para este horário.
-      </span>
-    </div>
 
     <BCard no-body class="mb-3">
       <div
         v-if="editavel && selecionadas.length"
         class="barra-selecao d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom"
       >
-        <strong class="small">{{ selecionadas.length }} selecionada(s)</strong>
+        <strong class="small">{{ selecionadas.length }} selecionado(s)</strong>
         <BButton size="sm" variant="link" class="p-0" @click="selecionadas = []"
           >Limpar seleção</BButton
         >
@@ -95,19 +80,19 @@
         <TabelaDados
           v-model:selecionados="selecionadas"
           selecionavel
-          :itens="atribuicoes"
+          :itens="diarios"
           :campos="COLUNAS"
           :campos-busca="BUSCA"
           :carregando="carregando"
           placeholder="Buscar por turma, disciplina ou professor"
-          texto-vazio="Este horário não tem atribuições. Adicione da oferta abaixo."
+          texto-vazio="Este horário não tem diários. Adicione da oferta abaixo."
           :somente-leitura="!editavel"
           @editar="abrirEdicao"
           @excluir="pedirExclusao"
         >
           <template #cell(disciplina)="{ item }">
-            {{ item.disciplina }}
-            <span class="small text-body-secondary d-block">{{ item.disciplinaNome }}</span>
+            {{ item.sigla }}
+            <span class="small text-body-secondary d-block">{{ item.disciplina }}</span>
           </template>
           <template #cell(professoresDetalhe)="{ item }">
             {{ item.professoresDetalhe.map((p) => p.nome).join(', ') }}
@@ -140,12 +125,11 @@
       header="Da oferta, fora deste horário"
     >
       <p class="small text-body-secondary">
-        Disciplinas que foram tiradas deste horário ou que entraram na oferta depois que ele foi
-        criado.
+        Diários que foram tirados deste horário ou que entraram na oferta depois que ele foi criado.
       </p>
       <BFormCheckboxGroup v-model="escolhidas" stacked :disabled="!editavel">
         <BFormCheckbox v-for="a in fora" :key="a.id" :value="a.id">
-          <strong>{{ a.turma }} · {{ a.disciplina }}</strong> — {{ a.disciplinaNome }},
+          <strong>{{ a.turma }} · {{ a.sigla }}</strong> — {{ a.disciplina }},
           {{ a.aulasSemanais }} aula(s), {{ a.professoresDetalhe.map((p) => p.nome).join(', ') }}
         </BFormCheckbox>
       </BFormCheckboxGroup>
@@ -175,13 +159,6 @@
         :erros="edicao.errosCampos"
         @enviar="salvar"
       />
-      <p class="small text-body-secondary mt-1 mb-0">
-        O professor não está na lista?
-        <RouterLink :to="{ name: 'dados', query: { aba: 'professores' } }"
-          >Cadastre em Dados</RouterLink
-        >
-        e volte aqui.
-      </p>
       <div v-if="edicao.item?.naOferta" class="small border-top pt-2 mt-2">
         <span class="text-body-secondary">Na oferta:</span>
         {{ edicao.item.naOferta.professoresDetalhe.map((p) => p.nome).join(', ') }} ·
@@ -200,81 +177,6 @@
     </BModal>
 
     <BModal
-      v-model="nova.visivel"
-      title="Nova atribuição neste horário"
-      ok-title="Adicionar"
-      cancel-title="Cancelar"
-      :ok-disabled="nova.salvando"
-      @ok.prevent="salvarNovaAtribuicao"
-    >
-      <BAlert :model-value="!!nova.erro" variant="danger" class="small">{{ nova.erro }}</BAlert>
-      <FormularioRegistro
-        v-model="nova.dados"
-        :campos="CAMPOS_NOVA"
-        :opcoes="opcoesNova"
-        :erros="nova.errosCampos"
-        @enviar="salvarNovaAtribuicao"
-      />
-      <p class="small text-body-secondary mt-1 mb-0">
-        A turma não está na lista?
-        <BButton size="sm" variant="link" class="p-0 align-baseline" @click="abrirNovaTurma"
-          >Cadastre a turma</BButton
-        >. A disciplina não está?
-        <BButton size="sm" variant="link" class="p-0 align-baseline" @click="abrirNovaDisciplina"
-          >Cadastre a disciplina</BButton
-        >. Professor novo:
-        <RouterLink :to="{ name: 'dados', query: { aba: 'professores' } }">em Dados</RouterLink>.
-      </p>
-    </BModal>
-
-    <BModal
-      v-model="novaDisciplina.visivel"
-      title="Nova disciplina"
-      ok-title="Cadastrar"
-      cancel-title="Cancelar"
-      :ok-disabled="novaDisciplina.salvando"
-      @ok.prevent="salvarNovaDisciplina"
-    >
-      <BAlert :model-value="!!novaDisciplina.erro" variant="danger" class="small">{{
-        novaDisciplina.erro
-      }}</BAlert>
-      <BAlert :model-value="true" variant="info" class="small">
-        A disciplina vale para todos os períodos. Depois do cadastro, ela já vem escolhida na nova
-        atribuição deste horário.
-      </BAlert>
-      <FormularioRegistro
-        v-model="novaDisciplina.dados"
-        :campos="CAMPOS_DISCIPLINA"
-        :erros="novaDisciplina.errosCampos"
-        @enviar="salvarNovaDisciplina"
-      />
-    </BModal>
-
-    <BModal
-      v-model="novaTurma.visivel"
-      title="Nova turma do semestre"
-      ok-title="Cadastrar"
-      cancel-title="Cancelar"
-      :ok-disabled="novaTurma.salvando"
-      @ok.prevent="salvarNovaTurma"
-    >
-      <BAlert :model-value="!!novaTurma.erro" variant="danger" class="small">{{
-        novaTurma.erro
-      }}</BAlert>
-      <BAlert :model-value="true" variant="info" class="small">
-        A turma fica cadastrada no período e aparece em todos os horários dele. Depois, inclua as
-        disciplinas dela em cada horário.
-      </BAlert>
-      <FormularioRegistro
-        v-model="novaTurma.dados"
-        :campos="CAMPOS_TURMA"
-        :opcoes="{ turnos: opcoesTurnos }"
-        :erros="novaTurma.errosCampos"
-        @enviar="salvarNovaTurma"
-      />
-    </BModal>
-
-    <BModal
       v-model="exclusao.visivel"
       title="Tirar do horário"
       ok-title="Tirar"
@@ -283,7 +185,7 @@
       @ok="excluir"
     >
       <p>
-        Tirar <strong>{{ exclusao.item?.turma }} · {{ exclusao.item?.disciplina }}</strong> deste
+        Tirar <strong>{{ exclusao.item?.turma }} · {{ exclusao.item?.sigla }}</strong> deste
         horário?
       </p>
       <p v-if="exclusao.item?.aulasAlocadas" class="text-danger small">
@@ -306,11 +208,11 @@
     >
       <BAlert :model-value="!!lote.erro" variant="danger" class="small">{{ lote.erro }}</BAlert>
       <p>
-        Tirar <strong>{{ lote.itens.length }} atribuição(ões)</strong> deste horário?
+        Tirar <strong>{{ lote.itens.length }} diário(s)</strong> deste horário?
       </p>
       <ul class="lista-lote small mb-2">
         <li v-for="a in lote.itens" :key="a.id">
-          <strong>{{ a.turma }} · {{ a.disciplina }}</strong> — {{ a.disciplinaNome }}
+          <strong>{{ a.turma }} · {{ a.sigla }}</strong> — {{ a.disciplina }}
           <span v-if="a.aulasAlocadas" class="text-danger">({{ a.aulasAlocadas }} aula(s))</span>
         </li>
       </ul>
@@ -345,11 +247,7 @@ import { ENTIDADES } from '@/dados/entidades'
 
 const props = defineProps({ id: { type: Number, required: true } })
 
-const DEF = ENTIDADES.find((e) => e.chave === 'atribuicoes')
-const DEF_TURMA = ENTIDADES.find((e) => e.chave === 'turmas')
-const CAMPOS_TURMA = DEF_TURMA.formulario
-const DEF_DISCIPLINA = ENTIDADES.find((e) => e.chave === 'disciplinas')
-const CAMPOS_DISCIPLINA = DEF_DISCIPLINA.formulario
+const DEF = ENTIDADES.find((e) => e.chave === 'diarios')
 const FORMULARIO = DEF.formulario
 const BUSCA = DEF.busca
 const COLUNAS = [
@@ -357,12 +255,9 @@ const COLUNAS = [
   { key: 'oferta', label: 'Comparado à oferta' },
   { key: 'aulasAlocadas', label: 'Na grade / previstas' },
 ]
-const CAMPOS_NOVA = [
-  { campo: 'turmaId', rotulo: 'Turma', tipo: 'select' },
-  { campo: 'disciplinaId', rotulo: 'Disciplina', tipo: 'select' },
-  ...DEF.formulario,
-]
 const ROTULOS_DIFERENCA = {
+  disciplina: 'disciplina',
+  ambiente: 'ambiente',
   aulas: 'aulas',
   bloco: 'bloco',
   grupo: 'grupo',
@@ -374,16 +269,13 @@ const base = computed(() => `/periodos/${periodoStore.ativoId}/versoes/${props.i
 
 const versao = ref(null)
 const auth = useAuthStore()
-// Só o editor altera as atribuições; os outros gestores consultam.
+// Só o editor altera os diários; os outros gestores consultam.
 const editavel = computed(
   () => !!versao.value && !versao.value.publicada && auth.podeEditar(versao.value)
 )
-const atribuicoes = ref([])
+const diarios = ref([])
 const fora = ref([])
 const professores = ref([])
-const turmas = ref([])
-const disciplinas = ref([])
-const turnos = ref([])
 const escolhidas = ref([])
 const carregando = ref(false)
 const ocupado = ref(false)
@@ -403,21 +295,15 @@ async function carregar() {
   erro.value = ''
   try {
     const periodo = `/periodos/${periodoStore.ativoId}`
-    const [v, lista, profs, ts, ds, grade] = await Promise.all([
+    const [v, lista, profs] = await Promise.all([
       http.get(base.value),
-      http.get(`${base.value}/atribuicoes`),
+      http.get(`${base.value}/diarios`),
       http.get(`${periodo}/dados/professores`),
-      http.get(`${periodo}/dados/turmas`),
-      http.get(`${periodo}/dados/disciplinas`),
-      http.get(`${periodo}/grade-horaria`),
     ])
     versao.value = v
-    atribuicoes.value = lista.atribuicoes
+    diarios.value = lista.diarios
     fora.value = lista.foraDoHorario
     professores.value = profs
-    turmas.value = ts
-    disciplinas.value = ds
-    turnos.value = grade.turnos
     escolhidas.value = []
   } catch (e) {
     erro.value = mensagemDeErro(e)
@@ -454,7 +340,7 @@ function abrirEdicao(item) {
   Object.assign(edicao, {
     visivel: true,
     item,
-    titulo: `${item.turma} · ${item.disciplina} neste horário`,
+    titulo: `${item.turma} · ${item.sigla} neste horário`,
     dados,
     erro: '',
     errosCampos: {},
@@ -463,9 +349,7 @@ function abrirEdicao(item) {
 }
 
 function aplicar(registro) {
-  atribuicoes.value = atribuicoes.value.map((a) =>
-    a.id === registro.id ? { ...a, ...registro } : a
-  )
+  diarios.value = diarios.value.map((a) => (a.id === registro.id ? { ...a, ...registro } : a))
 }
 
 async function salvar() {
@@ -476,10 +360,10 @@ async function salvar() {
   for (const c of FORMULARIO)
     if (c.tipo === 'numero') corpo[c.campo] = corpo[c.campo] === '' ? null : Number(corpo[c.campo])
   try {
-    const r = await http.put(`${base.value}/atribuicoes/${edicao.item.id}`, corpo)
+    const r = await http.put(`${base.value}/diarios/${edicao.item.id}`, corpo)
     edicao.visivel = false
     sucesso.value = r.alterados.length
-      ? `${edicao.item.turma} · ${edicao.item.disciplina} atualizada neste horário.` +
+      ? `${edicao.item.turma} · ${edicao.item.sigla} atualizado neste horário.` +
         (r.aulasMarcadas ? ` ${r.aulasMarcadas} aula(s) da grade foram marcadas para revisão.` : '')
       : 'Nada foi alterado.'
     await carregar()
@@ -497,162 +381,15 @@ async function restaurar() {
   edicao.salvando = true
   edicao.erro = ''
   try {
-    const r = await http.post(`${base.value}/atribuicoes/${edicao.item.id}/restaurar`)
+    const r = await http.post(`${base.value}/diarios/${edicao.item.id}/restaurar`)
     aplicar(r.registro)
     edicao.visivel = false
-    sucesso.value = `${edicao.item.turma} · ${edicao.item.disciplina} voltou a ficar igual à oferta.`
+    sucesso.value = `${edicao.item.turma} · ${edicao.item.sigla} voltou a ficar igual à oferta.`
     await carregar()
   } catch (e) {
     edicao.erro = mensagemDeErro(e)
   } finally {
     edicao.salvando = false
-  }
-}
-
-// ---------- Nova atribuição (só deste horário) e nova turma (do semestre) ----------
-const opcoesTurnos = computed(() => turnos.value.map((t) => ({ value: t.id, text: t.nome })))
-const opcoesNova = computed(() => ({
-  ...opcoes.value,
-  turmaId: [
-    { value: null, text: 'Escolha a turma…', disabled: true },
-    ...turmas.value.map((t) => ({ value: t.id, text: `${t.codigo} (${t.curso})` })),
-  ],
-  disciplinaId: [
-    { value: null, text: 'Escolha a disciplina…', disabled: true },
-    ...disciplinas.value.map((d) => ({ value: d.id, text: `${d.sigla} — ${d.nome}` })),
-  ],
-}))
-
-const nova = reactive({ visivel: false, dados: {}, erro: '', errosCampos: {}, salvando: false })
-
-function abrirNovaAtribuicao(turmaId = null) {
-  sucesso.value = ''
-  Object.assign(nova, {
-    visivel: true,
-    dados: {
-      turmaId,
-      disciplinaId: null,
-      professores: [],
-      aulasSemanais: 2,
-      tamanhoBloco: 2,
-      grupoParalelo: '',
-    },
-    erro: '',
-    errosCampos: {},
-    salvando: false,
-  })
-}
-
-async function salvarNovaAtribuicao() {
-  nova.salvando = true
-  nova.erro = ''
-  nova.errosCampos = {}
-  const corpo = { ...nova.dados }
-  for (const c of ['aulasSemanais', 'tamanhoBloco'])
-    corpo[c] = corpo[c] === '' ? null : Number(corpo[c])
-  try {
-    const r = await http.post(`${base.value}/atribuicoes`, corpo)
-    nova.visivel = false
-    sucesso.value = `${r.registro.turma} · ${r.registro.disciplina} adicionada a este horário.`
-    await carregar()
-  } catch (e) {
-    if (Array.isArray(e.detalhes) && e.detalhes.length) {
-      nova.errosCampos = Object.fromEntries(e.detalhes.map((d) => [d.campo, d.mensagem]))
-      nova.erro = e.status === 409 ? mensagemDeErro(e) : 'Corrija os campos destacados.'
-    } else nova.erro = mensagemDeErro(e)
-  } finally {
-    nova.salvando = false
-  }
-}
-
-// Nova disciplina a partir da nova atribuição: ao voltar, ela já vem escolhida.
-const novaDisciplina = reactive({
-  visivel: false,
-  dados: {},
-  erro: '',
-  errosCampos: {},
-  salvando: false,
-  rascunho: null,
-})
-
-function abrirNovaDisciplina() {
-  const rascunho = nova.visivel ? { ...nova.dados } : null
-  nova.visivel = false
-  Object.assign(novaDisciplina, {
-    visivel: true,
-    dados: { ...DEF_DISCIPLINA.novo.valores },
-    erro: '',
-    errosCampos: {},
-    salvando: false,
-    rascunho,
-  })
-}
-
-async function salvarNovaDisciplina() {
-  novaDisciplina.salvando = true
-  novaDisciplina.erro = ''
-  novaDisciplina.errosCampos = {}
-  try {
-    const r = await http.post(
-      `/periodos/${periodoStore.ativoId}/dados/disciplinas`,
-      novaDisciplina.dados
-    )
-    disciplinas.value = [...disciplinas.value, r.registro].sort((a, b) =>
-      a.sigla.localeCompare(b.sigla)
-    )
-    novaDisciplina.visivel = false
-    abrirNovaAtribuicao(novaDisciplina.rascunho?.turmaId ?? null)
-    if (novaDisciplina.rascunho) Object.assign(nova.dados, novaDisciplina.rascunho)
-    nova.dados.disciplinaId = r.registro.id
-    sucesso.value = `Disciplina ${r.registro.sigla} — ${r.registro.nome} cadastrada.`
-  } catch (e) {
-    if (Array.isArray(e.detalhes) && e.detalhes.length) {
-      novaDisciplina.errosCampos = Object.fromEntries(e.detalhes.map((d) => [d.campo, d.mensagem]))
-      novaDisciplina.erro = e.status === 409 ? mensagemDeErro(e) : 'Corrija os campos destacados.'
-    } else novaDisciplina.erro = mensagemDeErro(e)
-  } finally {
-    novaDisciplina.salvando = false
-  }
-}
-
-const novaTurma = reactive({
-  visivel: false,
-  dados: {},
-  erro: '',
-  errosCampos: {},
-  salvando: false,
-})
-
-function abrirNovaTurma() {
-  nova.visivel = false
-  Object.assign(novaTurma, {
-    visivel: true,
-    dados: { ...DEF_TURMA.novo.valores },
-    erro: '',
-    errosCampos: {},
-    salvando: false,
-  })
-}
-
-// Cadastra a turma no período e já abre a nova atribuição para ela.
-async function salvarNovaTurma() {
-  novaTurma.salvando = true
-  novaTurma.erro = ''
-  novaTurma.errosCampos = {}
-  const corpo = { ...novaTurma.dados, numeroAlunos: Number(novaTurma.dados.numeroAlunos || 0) }
-  try {
-    const r = await http.post(`/periodos/${periodoStore.ativoId}/dados/turmas`, corpo)
-    turmas.value = [...turmas.value, r.registro].sort((a, b) => a.codigo.localeCompare(b.codigo))
-    novaTurma.visivel = false
-    abrirNovaAtribuicao(r.registro.id)
-    sucesso.value = `Turma ${r.registro.codigo} cadastrada. Agora inclua as disciplinas dela neste horário.`
-  } catch (e) {
-    if (Array.isArray(e.detalhes) && e.detalhes.length) {
-      novaTurma.errosCampos = Object.fromEntries(e.detalhes.map((d) => [d.campo, d.mensagem]))
-      novaTurma.erro = e.status === 409 ? mensagemDeErro(e) : 'Corrija os campos destacados.'
-    } else novaTurma.erro = mensagemDeErro(e)
-  } finally {
-    novaTurma.salvando = false
   }
 }
 
@@ -668,9 +405,9 @@ async function excluir() {
   const { item } = exclusao
   erro.value = ''
   try {
-    const r = await http.delete(`${base.value}/atribuicoes/${item.id}`)
+    const r = await http.delete(`${base.value}/diarios/${item.id}`)
     sucesso.value =
-      `${item.turma} · ${item.disciplina} saiu deste horário` +
+      `${item.turma} · ${item.sigla} saiu deste horário` +
       (r.aulasRemovidas ? `, com ${r.aulasRemovidas} aula(s) da grade.` : '.')
     await carregar()
   } catch (e) {
@@ -685,7 +422,7 @@ const lote = reactive({ visivel: false, itens: [], aulas: 0, erro: '', salvando:
 function pedirExclusaoEmLote() {
   sucesso.value = ''
   const marcadas = new Set(selecionadas.value)
-  const itens = atribuicoes.value.filter((a) => marcadas.has(a.id))
+  const itens = diarios.value.filter((a) => marcadas.has(a.id))
   if (!itens.length) return
   Object.assign(lote, {
     visivel: true,
@@ -700,13 +437,13 @@ async function excluirEmLote() {
   lote.salvando = true
   lote.erro = ''
   try {
-    const r = await http.post(`${base.value}/atribuicoes/excluir`, {
+    const r = await http.post(`${base.value}/diarios/excluir`, {
       ids: lote.itens.map((a) => a.id),
     })
     lote.visivel = false
     selecionadas.value = []
     sucesso.value =
-      `${r.excluidas} atribuição(ões) saíram deste horário` +
+      `${r.excluidas} diário(s) saíram deste horário` +
       (r.aulasRemovidas ? `, com ${r.aulasRemovidas} aula(s) da grade.` : '.')
     await carregar()
   } catch (e) {
@@ -721,8 +458,8 @@ async function adicionar() {
   erro.value = ''
   try {
     const n = escolhidas.value.length
-    await http.post(`${base.value}/atribuicoes/adicionar`, { ids: escolhidas.value })
-    sucesso.value = `${n} atribuição(ões) da oferta adicionada(s) ao horário.`
+    await http.post(`${base.value}/diarios/adicionar`, { ids: escolhidas.value })
+    sucesso.value = `${n} diário(s) da oferta adicionado(s) ao horário.`
     await carregar()
   } catch (e) {
     erro.value = mensagemDeErro(e)

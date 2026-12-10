@@ -24,10 +24,19 @@ rotas.get('/periodos', async (_req, res) => {
   const linhas = await db('versao_grade as v')
     .join('periodo_letivo as p', 'p.id', 'v.periodo_id')
     .where('v.publicada', true)
-    .select('p.id', 'p.nome', 'v.nome as versao', 'v.publicada_em')
-    .orderBy('p.nome', 'desc')
+    .select('p.id', 'p.descricao', 'v.nome as versao', 'v.publicada_em')
+    .orderBy([
+      { column: 'p.ano', order: 'desc' },
+      { column: 'p.semestre', order: 'desc' },
+      { column: 'p.descricao', order: 'asc' },
+    ])
   res.json(
-    linhas.map((l) => ({ id: l.id, nome: l.nome, versao: l.versao, publicadaEm: l.publicada_em }))
+    linhas.map((l) => ({
+      id: l.id,
+      descricao: l.descricao,
+      versao: l.versao,
+      publicadaEm: l.publicada_em,
+    }))
   )
 })
 
@@ -50,7 +59,7 @@ rotas.get('/periodos/:id', validar({ params: Periodo }), async (req, res) => {
       sigla: a.sigla,
       disciplina: a.disciplina,
       grupoParalelo: a.grupoParalelo,
-      atribuicaoId: a.atribuicaoId,
+      diarioId: a.diarioId,
       professores: a.professores.map((p) => ({ id: p.id, nome: p.nome, cor: p.cor })),
       fixada: false,
       revisar: false,

@@ -7,17 +7,14 @@ const TABELAS = [
   'sessao',
   'aula',
   'versao_grade',
-  'importacao',
-  'vinculo_batcaverna',
   'usuario',
   'restricao_config',
   'indisponibilidade',
-  'atribuicao_professor',
-  'atribuicao',
+  'diario_professor',
+  'diario',
   'turma',
   'curso',
   'sala',
-  'disciplina',
   'professor',
   'horario',
   'turno',
@@ -46,11 +43,13 @@ export async function criarGestor(perfil = 'gestor') {
 }
 
 // Período com três turnos e dois tempos por turno, de segunda a sexta.
-export async function criarPeriodo(nome = '2027.1') {
+export async function criarPeriodo(descricao = '2027.1') {
   const [periodoId] = await db('periodo_letivo').insert({
-    nome,
-    data_inicio: '2027-02-01',
-    data_fim: '2027-07-15',
+    descricao,
+    ano: Number(descricao.slice(0, 4)) || 2027,
+    semestre: Number(descricao.slice(5, 6)) || 1,
+    inicio: '2027-02-01',
+    fim: '2027-07-15',
   })
   const turnos = {}
   const tempos = {

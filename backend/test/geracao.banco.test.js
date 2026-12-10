@@ -7,7 +7,7 @@ import { Gerenciador, gerenciador } from '../src/geracao/gerenciador.js'
 import { montarProblema } from '../src/servicos/problema.js'
 import { criarVersao, gravarSolucao } from '../src/servicos/versoes.js'
 import { GESTOR, criarGestor, criarPeriodo, limparBanco } from './ajuda/banco.js'
-import { importarTudo } from './ajuda/planilhas.js'
+import { criarCenario } from './ajuda/cenario.js'
 
 const banco = inject('bancoDisponivel')
 
@@ -40,7 +40,7 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
   beforeEach(async () => {
     await limparBanco()
     ;({ periodoId } = await criarPeriodo())
-    await importarTudo(periodoId)
+    await criarCenario(periodoId)
     gestorId = await criarGestor()
     app = criarApp()
     agente = request.agent(app)
@@ -113,7 +113,7 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
       const eventos = []
       g.assinar(periodoId, (j) => eventos.push(j.estado))
       const horario = await criarVersao(periodoId, { nome: 'Primeira' }, gestorId)
-      expect(horario).toMatchObject({ totalAtribuicoes: 3, totalAulas: 0, origem: 'manual' })
+      expect(horario).toMatchObject({ totalDiarios: 3, totalAulas: 0, origem: 'manual' })
       await g.iniciar(periodoId, { versaoId: horario.id, tempoLimiteSegundos: 1, semente: 'teste' })
       const job = await esperar(g, periodoId, terminou)
 
@@ -170,7 +170,7 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
       await g.iniciar(vazio.periodoId, { versaoId: horario.id })
       const job = await esperar(g, vazio.periodoId, terminou)
       expect(job.estado).toBe('erro')
-      expect(job.erro.mensagem).toMatch(/não tem atribuições/)
+      expect(job.erro.mensagem).toMatch(/não tem diários/)
     })
 
     it('expõe início, estado e cancelamento pela API', async () => {
@@ -266,12 +266,12 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
         nome: 'Oficial (cópia)',
         origem: 'manual',
         totalAulas: 12,
-        totalAtribuicoes: 3,
+        totalDiarios: 3,
       })
       expect(copia.detalhes.copiaDe).toBe(versao.id)
-      // As aulas da cópia apontam para as atribuições da própria cópia.
+      // As aulas da cópia apontam para os diários da própria cópia.
       const fora = await db('aula as au')
-        .join('atribuicao as a', 'a.id', 'au.atribuicao_id')
+        .join('diario as a', 'a.id', 'au.diario_id')
         .where('au.versao_id', copia.id)
         .whereNot('a.versao_id', copia.id)
         .count({ n: '*' })
@@ -286,10 +286,10 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
 
     it('grava sem sala a aula que repetiria sala e horário', async () => {
       const horario = await criarVersao(periodoId, { nome: 'Choque' }, gestorId)
-      const [a] = await db('atribuicao').where({ versao_id: horario.id }).limit(1)
+      const [a] = await db('diario').where({ versao_id: horario.id }).limit(1)
       const [h] = await db('horario').where({ periodo_id: periodoId }).limit(1)
       const [s] = await db('sala').limit(1)
-      const aula = { atribuicaoId: a.id, horarioId: h.id, salaId: s.id, fixada: false }
+      const aula = { diarioId: a.id, horarioId: h.id, salaId: s.id, fixada: false }
       const versao = await gravarSolucao(periodoId, horario.id, {
         aulas: [aula, aula],
         semente: '1',
@@ -305,29 +305,28 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
     })
   })
 
-  describe('horários com atribuições próprias', () => {
+  describe('horários com diários próprias', () => {
     const base = () => `/api/periodos/${periodoId}/versoes`
     const daOferta = (turma, sigla) =>
-      db('atribuicao as a')
+      db('diario as a')
         .join('turma as t', 't.id', 'a.turma_id')
-        .join('disciplina as d', 'd.id', 'a.disciplina_id')
-        .where({ 't.codigo': turma, 'd.sigla': sigla })
+        .where({ 't.codigo': turma, 'a.sigla': sigla })
         .whereNull('a.versao_id')
         .first('a.*')
 
     it('cria o horário com cópia da oferta e edita só nele', async () => {
       const horario = (await agente.post(base()).send({ nome: 'Proposta A' }).expect(201)).body
-      expect(horario).toMatchObject({ nome: 'Proposta A', totalAtribuicoes: 3, totalAulas: 0 })
+      expect(horario).toMatchObject({ nome: 'Proposta A', totalDiarios: 3, totalAulas: 0 })
       await agente.post(base()).send({ nome: '' }).expect(400)
 
-      const url = `${base()}/${horario.id}/atribuicoes`
+      const url = `${base()}/${horario.id}/diarios`
       const { body } = await agente.get(url).expect(200)
-      expect(body.atribuicoes).toHaveLength(3)
-      expect(body.atribuicoes.every((a) => a.diferencas.length === 0)).toBe(true)
+      expect(body.diarios).toHaveLength(3)
+      expect(body.diarios.every((a) => a.diferencas.length === 0)).toBe(true)
       expect(body.foraDoHorario).toEqual([])
 
       // Troca o professor de MAT1 na INF1M só neste horário.
-      const mat = body.atribuicoes.find((a) => a.turma === 'INF1M' && a.disciplina === 'MAT1')
+      const mat = body.diarios.find((a) => a.turma === 'INF1M' && a.sigla === 'MAT1')
       const bruno = await db('professor').where({ siape: '2222222' }).first()
       const editada = (
         await agente
@@ -338,15 +337,15 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
       expect(editada.registro.professoresDetalhe.map((p) => p.nome)).toEqual(['Bruno Lima'])
       const oferta = await daOferta('INF1M', 'MAT1')
       expect(oferta.aulas_semanais).toBe(4)
-      const depois = (await agente.get(url)).body.atribuicoes.find((a) => a.id === mat.id)
+      const depois = (await agente.get(url)).body.diarios.find((a) => a.id === mat.id)
       expect(depois.diferencas).toEqual(['aulas', 'bloco', 'professores'])
 
-      // O solver usa as atribuições do horário: 3 aulas de MAT1, com o Bruno.
+      // O solver usa os diários do horário: 3 aulas de MAT1, com o Bruno.
       const g = new Gerenciador()
       await g.iniciar(periodoId, { versaoId: horario.id, tempoLimiteSegundos: 1, semente: 'h' })
       await esperar(g, periodoId, terminou)
       const aulas = (await agente.get(`${base()}/${horario.id}/aulas`)).body
-      const deMat = aulas.filter((a) => a.atribuicaoId === mat.id)
+      const deMat = aulas.filter((a) => a.diarioId === mat.id)
       expect(deMat).toHaveLength(3)
       expect(deMat[0].professores.map((p) => p.nome)).toEqual(['Bruno Lima'])
 
@@ -357,13 +356,13 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
 
     it('tira e devolve disciplinas do horário e copia de outro horário', async () => {
       const a = (await agente.post(base()).send({ nome: 'A' }).expect(201)).body
-      const url = `${base()}/${a.id}/atribuicoes`
-      const lista = (await agente.get(url)).body.atribuicoes
-      const prog = lista.find((x) => x.disciplina === 'PROG1')
+      const url = `${base()}/${a.id}/diarios`
+      const lista = (await agente.get(url)).body.diarios
+      const prog = lista.find((x) => x.sigla === 'PROG1')
       const removida = (await agente.delete(`${url}/${prog.id}`).expect(200)).body
       expect(removida.aulasRemovidas).toBe(0)
       const fora = (await agente.get(url)).body.foraDoHorario
-      expect(fora.map((x) => x.disciplina)).toEqual(['PROG1'])
+      expect(fora.map((x) => x.sigla)).toEqual(['PROG1'])
       await agente
         .post(`${url}/adicionar`)
         .send({ ids: [fora[0].id] })
@@ -372,16 +371,16 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
         .post(`${url}/adicionar`)
         .send({ ids: [fora[0].id] })
         .expect(409)
-      expect((await agente.get(url)).body.atribuicoes).toHaveLength(3)
+      expect((await agente.get(url)).body.diarios).toHaveLength(3)
 
-      // Cópia de outro horário leva as atribuições daquele horário, não as da oferta.
-      await agente.delete(`${url}/${(await agente.get(url)).body.atribuicoes[0].id}`).expect(200)
+      // Cópia de outro horário leva os diários daquele horário, não as da oferta.
+      await agente.delete(`${url}/${(await agente.get(url)).body.diarios[0].id}`).expect(200)
       const b = (await agente.post(base()).send({ nome: 'B', copiarDe: a.id }).expect(201)).body
-      expect(b).toMatchObject({ nome: 'B', totalAtribuicoes: 2 })
+      expect(b).toMatchObject({ nome: 'B', totalDiarios: 2 })
 
       // Horário publicado não muda.
       await db('versao_grade').where({ id: a.id }).update({ publicada: true })
-      const resto = (await agente.get(url)).body.atribuicoes[0]
+      const resto = (await agente.get(url)).body.diarios[0]
       await agente.delete(`${url}/${resto.id}`).expect(409)
       await agente
         .post('/api/periodos/' + periodoId + '/geracao')
@@ -392,16 +391,16 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
     it('tira várias disciplinas do horário de uma vez, tudo ou nada', async () => {
       const a = (await agente.post(base()).send({ nome: 'A' }).expect(201)).body
       const b = (await agente.post(base()).send({ nome: 'B' }).expect(201)).body
-      const url = `${base()}/${a.id}/atribuicoes`
-      const [x, y, z] = (await agente.get(url)).body.atribuicoes
-      const deB = (await agente.get(`${base()}/${b.id}/atribuicoes`)).body.atribuicoes
+      const url = `${base()}/${a.id}/diarios`
+      const [x, y, z] = (await agente.get(url)).body.diarios
+      const deB = (await agente.get(`${base()}/${b.id}/diarios`)).body.diarios
 
       // Uma de outro horário na lista: nenhuma sai.
       await agente
         .post(`${url}/excluir`)
         .send({ ids: [x.id, deB[0].id] })
         .expect(404)
-      expect((await agente.get(url)).body.atribuicoes).toHaveLength(3)
+      expect((await agente.get(url)).body.diarios).toHaveLength(3)
       await agente.post(`${url}/excluir`).send({ ids: [] }).expect(400)
 
       const r = (
@@ -412,10 +411,10 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
       ).body
       expect(r).toEqual({ excluidas: 2, aulasRemovidas: 0 })
       const depois = (await agente.get(url)).body
-      expect(depois.atribuicoes.map((t) => t.id)).toEqual([z.id])
+      expect(depois.diarios.map((t) => t.id)).toEqual([z.id])
       expect(depois.foraDoHorario).toHaveLength(2)
       // O outro horário não muda.
-      expect((await agente.get(`${base()}/${b.id}/atribuicoes`)).body.atribuicoes).toHaveLength(3)
+      expect((await agente.get(`${base()}/${b.id}/diarios`)).body.diarios).toHaveLength(3)
 
       await db('versao_grade').where({ id: a.id }).update({ publicada: true })
       await agente
@@ -424,66 +423,13 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
         .expect(409)
     })
 
-    it('cria atribuição nova só no horário, para uma turma nova, e gera com ela', async () => {
-      const a = (await agente.post(base()).send({ nome: 'A' }).expect(201)).body
-      const b = (await agente.post(base()).send({ nome: 'B' }).expect(201)).body
-      const turma = (
-        await agente
-          .post(`/api/periodos/${periodoId}/dados/turmas`)
-          .send({
-            codigo: 'INF2N',
-            curso: 'Técnico em Informática',
-            nivel: 'subsequente',
-            turnos: [
-              (await db('turno').where({ periodo_id: periodoId, nome: 'Noturno' }).first()).id,
-            ],
-            numeroAlunos: 20,
-          })
-          .expect(201)
-      ).body.registro
-      const mat = await db('disciplina').where({ sigla: 'MAT1' }).first()
-      const bruno = await db('professor').where({ siape: '2222222' }).first()
-      const url = `${base()}/${a.id}/atribuicoes`
-      const nova = {
-        turmaId: turma.id,
-        disciplinaId: mat.id,
-        professores: [bruno.id],
-        aulasSemanais: 2,
-        tamanhoBloco: 2,
-        grupoParalelo: '',
-      }
-      const criada = (await agente.post(url).send(nova).expect(201)).body.registro
-      expect(criada).toMatchObject({ turma: 'INF2N', disciplina: 'MAT1', aulasSemanais: 2 })
-      await agente.post(url).send(nova).expect(409)
-      await agente
-        .post(url)
-        .send({ ...nova, turmaId: undefined })
-        .expect(400)
-
-      const lista = (await agente.get(url)).body.atribuicoes
-      expect(lista.find((x) => x.id === criada.id)).toMatchObject({
-        naOferta: null,
-        diferencas: [],
-      })
-      // Só no horário A: o B e a oferta não têm a atribuição.
-      const deB = (await agente.get(`${base()}/${b.id}/atribuicoes`)).body.atribuicoes
-      expect(deB.some((x) => x.turma === 'INF2N')).toBe(false)
-      expect(await daOferta('INF2N', 'MAT1')).toBeUndefined()
-
-      const g = new Gerenciador()
-      await g.iniciar(periodoId, { versaoId: a.id, tempoLimiteSegundos: 1, semente: 't' })
-      await esperar(g, periodoId, terminou)
-      const aulas = (await agente.get(`${base()}/${a.id}/aulas`)).body
-      expect(aulas.filter((x) => x.turma === 'INF2N')).toHaveLength(2)
-    })
-
     it('a oferta reimportada não mexe nos horários existentes', async () => {
       const a = (await agente.post(base()).send({ nome: 'A' }).expect(201)).body
-      await db('atribuicao')
+      await db('diario')
         .where({ id: (await daOferta('INF1M', 'MAT1')).id })
         .update({ aulas_semanais: 2 })
-      const lista = (await agente.get(`${base()}/${a.id}/atribuicoes`)).body.atribuicoes
-      const mat = lista.find((x) => x.turma === 'INF1M' && x.disciplina === 'MAT1')
+      const lista = (await agente.get(`${base()}/${a.id}/diarios`)).body.diarios
+      const mat = lista.find((x) => x.turma === 'INF1M' && x.sigla === 'MAT1')
       expect(mat.aulasSemanais).toBe(4)
       expect(mat.diferencas).toEqual(['aulas'])
     })
@@ -495,14 +441,13 @@ describe.skipIf(!banco)('geração na interface (API)', () => {
       expect(body.dados).toMatchObject({
         turmas: 2,
         professores: 2,
-        atribuicoes: 3,
+        diarios: 3,
         aulasSemanais: 12,
         horarios: 30,
       })
-      expect(body.dados.ultimaImportacao).toBeTruthy()
       const mensagens = body.pendencias.map((p) => p.mensagem)
       expect(mensagens).toEqual([
-        'Atribuições sem sala compatível em tipo e capacidade: INF1M · PROG1 (laboratorio de informatica, 35 alunos). Divida a turma em grupos paralelos ou ajuste as salas.',
+        'Diários sem sala compatível em tipo e capacidade: INF1M · PROG1 (laboratorio de informatica, 35 alunos). Divida a turma em grupos paralelos ou ajuste as salas.',
       ])
       expect(body.versoes.total).toBe(0)
     })

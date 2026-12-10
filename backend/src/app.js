@@ -15,9 +15,7 @@ import rotasGeracao from './rotas/geracao.js'
 import rotasVersoes from './rotas/versoes.js'
 import rotasEdicao from './rotas/edicao.js'
 import rotasHorarios from './rotas/horarios.js'
-import { rotasDoPeriodo as rotasImportacoes, rotasModelos } from './rotas/importacoes.js'
 import rotasDados from './rotas/dados.js'
-import rotasBatcaverna from './rotas/batcaverna.js'
 import rotasPublico from './rotas/publico.js'
 import rotasDisponibilidade from './rotas/disponibilidade.js'
 import rotasUsuarios from './rotas/usuarios.js'
@@ -68,14 +66,11 @@ export function criarApp({ armazem = armazemPadrao() } = {}) {
   app.use('/api/auth', rotasAuth)
   app.use('/api/periodos', rotasPeriodos)
   app.use('/api/restricoes', rotasRestricoes)
-  app.use('/api/periodos/:periodoId/importacoes', rotasImportacoes)
-  app.use('/api/importacoes/modelos', rotasModelos)
   app.use('/api/periodos/:periodoId/dados', rotasDados)
-  app.use('/api/periodos/:periodoId/batcaverna', rotasBatcaverna)
   app.use('/api/periodos/:periodoId/restricoes', rotasRestricoesDoPeriodo)
   app.use('/api/periodos/:periodoId/geracao', rotasGeracao)
   app.use('/api/periodos/:periodoId/versoes/:versaoId/edicao', rotasEdicao)
-  app.use('/api/periodos/:periodoId/versoes/:versaoId/atribuicoes', rotasHorarios)
+  app.use('/api/periodos/:periodoId/versoes/:versaoId/diarios', rotasHorarios)
   app.use('/api/periodos/:periodoId/versoes', rotasVersoes)
   app.use('/api/periodos/:periodoId/disponibilidade', rotasDisponibilidade)
   app.use('/api/publico', rotasPublico)

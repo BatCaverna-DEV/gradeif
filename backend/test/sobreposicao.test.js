@@ -44,8 +44,8 @@ function problema(extra = {}) {
     turnos: [...base.turnos, { id: SUP, nome: 'Superior', ordem: 4 }],
     horarios,
     turmas: [...base.turmas, { id: 3, codigo: 'ADS1', turnosPermitidos: [SUP], numeroAlunos: 30 }],
-    atribuicoes: [
-      ...base.atribuicoes,
+    diarios: [
+      ...base.diarios,
       {
         id: 6,
         turmaId: 3,
@@ -67,8 +67,8 @@ function problema(extra = {}) {
   }
 }
 
-const sup = (atribuicaoId, dia, tempo, salaId = 2) => ({
-  atribuicaoId,
+const sup = (diarioId, dia, tempo, salaId = 2) => ({
+  diarioId,
   horarioId: hs(dia, tempo),
   salaId,
 })
@@ -106,7 +106,7 @@ describe('tempos que se cruzam entre turnos', () => {
     const g = new Grade(inst)
     const idx = (id) => inst.idx.horario.get(id)
     const ana = inst.idx.professor.get(1)
-    const i = g.adicionar(inst.idx.atribuicao.get(5), idx(h(1, N, 2)), 0) // INF1N · MAT
+    const i = g.adicionar(inst.idx.diario.get(5), idx(h(1, N, 2)), 0) // INF1N · MAT
     expect(g.professorLivre(ana, idx(hs(1, 1)))).toBe(false)
     expect(g.professorLivre(ana, idx(hs(1, 2)))).toBe(false)
     expect(g.professorLivre(ana, idx(hs(1, 3)))).toBe(true)
@@ -176,14 +176,12 @@ describe('tempos que se cruzam entre turnos', () => {
       indisponibilidades,
       opcoes: { semente: 'cruzados', maxIteracoes: 5000, tempoLimiteMs: 30_000 },
     })
-    p.atribuicoes = p.atribuicoes.map((a) =>
-      a.id === 5 ? { ...a, aulasSemanais: 2, tamanhoBloco: 2 } : a
-    )
+    p.diarios = p.diarios.map((a) => (a.id === 5 ? { ...a, aulasSemanais: 2, tamanhoBloco: 2 } : a))
     const s = resolver(p)
     expect(s.valida).toBe(true)
     const daAna = (id) =>
       s.aulas
-        .filter((x) => x.atribuicaoId === id)
+        .filter((x) => x.diarioId === id)
         .map((x) => x.horarioId)
         .sort((a, b) => a - b)
     expect(daAna(5)).toEqual([h(1, N, 1), h(1, N, 2)])

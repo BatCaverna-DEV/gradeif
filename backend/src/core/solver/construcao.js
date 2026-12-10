@@ -41,13 +41,13 @@ function ordenarBlocos(estado, blocos, rnd) {
   const { inst } = estado
   const cargaProf = new Int32Array(inst.P)
   for (let a = 0; a < inst.A; a++)
-    for (const p of inst.atrProfs[a]) cargaProf[p] += inst.atrAulas[a]
+    for (const p of inst.diarioProfs[a]) cargaProf[p] += inst.diarioAulas[a]
   const chave = new Map(
     blocos.map((b) => [
       b,
       {
         opcoes: estado.dominio(b.a, b.tam).length,
-        carga: Math.max(...inst.atrProfs[b.a].map((p) => cargaProf[p])),
+        carga: Math.max(...inst.diarioProfs[b.a].map((p) => cargaProf[p])),
         sorteio: rnd.proximo(),
       },
     ])
@@ -78,12 +78,12 @@ function bloqueadores(estado, b, hs) {
     if (id < 0) fixa = true
     else encontrados.add(estado.blocos[id])
   }
-  const grupo = inst.atrGrupo[b.a]
+  const grupo = inst.diarioGrupo[b.a]
   for (const h of hs) {
-    for (const p of inst.atrProfs[b.a]) for (const i of g.aulasDoProfessor(p, h)) anotar(i)
-    for (const i of g.aulasDaTurma(inst.atrTurma[b.a], h)) {
-      const outra = g.atr[i]
-      if (grupo >= 0 && outra !== b.a && inst.atrGrupo[outra] === grupo) continue
+    for (const p of inst.diarioProfs[b.a]) for (const i of g.aulasDoProfessor(p, h)) anotar(i)
+    for (const i of g.aulasDaTurma(inst.diarioTurma[b.a], h)) {
+      const outra = g.diario[i]
+      if (grupo >= 0 && outra !== b.a && inst.diarioGrupo[outra] === grupo) continue
       anotar(i)
     }
   }
@@ -93,7 +93,7 @@ function bloqueadores(estado, b, hs) {
 // Sala que pode ser liberada tirando no máximo `limite` blocos móveis.
 function salaLiberavel(estado, b, hs, limite, travados) {
   const { grade: g, inst } = estado
-  for (const s of inst.atrSalas[b.a]) {
+  for (const s of inst.diarioSalas[b.a]) {
     if (hs.some((h) => inst.indisp.sala[s * inst.H + h] === INDISPONIVEL)) continue
     const ocupantes = new Set()
     let possivel = true
@@ -196,19 +196,19 @@ export function reparar(estado, pendentes, rnd) {
 // ativas no período.
 function emChoque(estado, b, ativas) {
   const { inst, grade: g } = estado
-  const grupo = inst.atrGrupo[b.a]
-  const t = inst.atrTurma[b.a]
+  const grupo = inst.diarioGrupo[b.a]
+  const t = inst.diarioTurma[b.a]
   const outra = (lista) => lista.some((i) => !b.aulas.includes(i))
   for (const h of estado.tempos(b.h0, b.tam)) {
-    if (ativas.has('R1') && inst.atrProfs[b.a].some((p) => outra(g.aulasDoProfessor(p, h))))
+    if (ativas.has('R1') && inst.diarioProfs[b.a].some((p) => outra(g.aulasDoProfessor(p, h))))
       return true
     if (ativas.has('R3') && b.s >= 0 && outra(g.aulasDaSala(b.s, h))) return true
     if (
       ativas.has('R2') &&
       g.aulasDaTurma(t, h).some((i) => {
         if (b.aulas.includes(i)) return false
-        const a = g.atr[i]
-        return !(grupo >= 0 && a !== b.a && inst.atrGrupo[a] === grupo)
+        const a = g.diario[i]
+        return !(grupo >= 0 && a !== b.a && inst.diarioGrupo[a] === grupo)
       })
     )
       return true
@@ -243,12 +243,12 @@ export function eliminarChoques(estado, rnd) {
 export function diagnosticar(estado, b) {
   const { inst, grade: g } = estado
   const { H } = inst
-  const t = inst.atrTurma[b.a]
+  const t = inst.diarioTurma[b.a]
   const turma = inst.rotuloRecurso('turma', t)
   const motivos = []
-  if (inst.atrSemSalaCompativel[b.a]) {
+  if (inst.diarioSemSalaCompativel[b.a]) {
     motivos.push(
-      `R7: nenhuma sala do tipo "${inst.atrTipo[b.a]}" comporta ${inst.atrCapacidade[b.a]} alunos`
+      `R7: nenhuma sala do tipo "${inst.diarioTipo[b.a]}" comporta ${inst.diarioCapacidade[b.a]} alunos`
     )
   }
   const inicios = []
@@ -269,7 +269,7 @@ export function diagnosticar(estado, b) {
     const hs = estado.tempos(h0, b.tam)
     const aqui = new Set()
     for (const h of hs) {
-      for (const p of inst.atrProfs[b.a]) {
+      for (const p of inst.diarioProfs[b.a]) {
         const nome = inst.rotuloRecurso('professor', p)
         if (inst.indisp.professor[p * H + h] === INDISPONIVEL) aqui.add(`R6: ${nome} indisponível`)
         else if (!g.professorLivre(p, h)) aqui.add(`R1: ${nome} já tem aula`)

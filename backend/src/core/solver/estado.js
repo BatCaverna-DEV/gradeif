@@ -1,6 +1,6 @@
 // Estado do solver: a grade, o avaliador e os blocos que o solver movimenta.
 //
-// F2-10 — Cada atribuição é dividida em blocos conforme o tamanho do bloco
+// F2-10 — Cada diário é dividida em blocos conforme o tamanho do bloco
 // geminado (5 aulas em blocos de 2 → 2 + 2 + 1). Um bloco ocupa tempos seguidos
 // do mesmo turno e dia, todos na mesma sala. Aulas fixadas não viram blocos: entram
 // na grade já alocadas e nunca se movem.
@@ -27,8 +27,8 @@ export class Estado {
 
     this.blocos = []
     for (let a = 0; a < inst.A; a++) {
-      const restantes = inst.atrAulas[a] - inst.fixadasPorAtr[a].length
-      for (const tam of dividirEmBlocos(restantes, inst.atrBloco[a])) {
+      const restantes = inst.diarioAulas[a] - inst.fixadasPorAtr[a].length
+      for (const tam of dividirEmBlocos(restantes, inst.diarioBloco[a])) {
         const aulas = Array.from({ length: tam }, () => g.adicionar(a))
         this.blocos.push({ id: this.blocos.length, a, tam, aulas, h0: -1, s: -1, ativo: true })
       }
@@ -47,7 +47,7 @@ export class Estado {
     this.porTurma = Array.from({ length: this.inst.T }, () => [])
     for (const b of this.ativos) {
       for (const i of b.aulas) this.blocoDaAula[i] = b.id
-      this.porTurma[this.inst.atrTurma[b.a]].push(b)
+      this.porTurma[this.inst.diarioTurma[b.a]].push(b)
     }
   }
 
@@ -72,7 +72,7 @@ export class Estado {
     if (lista) return lista
     const { inst } = this
     const { H } = inst
-    const t = inst.atrTurma[a]
+    const t = inst.diarioTurma[a]
     const cabe = []
     const livres = []
     for (let h = 0; h < H; h++) {
@@ -83,7 +83,7 @@ export class Estado {
       const bloqueado = hs.some(
         (x) =>
           inst.indisp.turma[t * H + x] === INDISPONIVEL ||
-          inst.atrProfs[a].some((p) => inst.indisp.professor[p * H + x] === INDISPONIVEL)
+          inst.diarioProfs[a].some((p) => inst.indisp.professor[p * H + x] === INDISPONIVEL)
       )
       if (!bloqueado) livres.push(h)
     }
@@ -98,12 +98,12 @@ export class Estado {
   viavelSemSala(b, hs) {
     const { inst, grade: g } = this
     const { H } = inst
-    const t = inst.atrTurma[b.a]
+    const t = inst.diarioTurma[b.a]
     for (const h of hs) {
       if (!inst.turmaTurnos[t][inst.horTurno[h]]) return false
       if (inst.indisp.turma[t * H + h] === INDISPONIVEL) return false
       if (!g.turmaAceita(b.a, h)) return false
-      for (const p of inst.atrProfs[b.a]) {
+      for (const p of inst.diarioProfs[b.a]) {
         if (inst.indisp.professor[p * H + h] === INDISPONIVEL) return false
         if (!g.professorLivre(p, h)) return false
       }
@@ -122,16 +122,16 @@ export class Estado {
   escolherSala(b, hs, evitar = -1) {
     const { inst, grade: g } = this
     if (inst.S === 0) return -1
-    const candidatas = inst.atrSalas[b.a]
-    if (inst.atrGrupo[b.a] < 0) {
-      const t = inst.atrTurma[b.a]
+    const candidatas = inst.diarioSalas[b.a]
+    if (inst.diarioGrupo[b.a] < 0) {
+      const t = inst.diarioTurma[b.a]
       for (const i of g.porTurma[t]) {
         const s = g.sala[i]
         if (
           s >= 0 &&
           s !== evitar &&
           this.blocoDaAula[i] !== b.id &&
-          inst.atrGrupo[g.atr[i]] < 0 &&
+          inst.diarioGrupo[g.diario[i]] < 0 &&
           inst.horDia[g.hor[i]] === inst.horDia[hs[0]] &&
           inst.horTurno[g.hor[i]] === inst.horTurno[hs[0]] &&
           candidatas.includes(s) &&

@@ -37,22 +37,22 @@ export function resolver(entrada, { aoProgresso, deveParar } = {}) {
   const { aulas, posicao } = estado.grade.exportar()
   const relatorio = estado.av.relatorio(posicao)
 
-  // Blocos fora da grade na melhor solução, agrupados por atribuição.
-  const porAtribuicao = new Map()
+  // Blocos fora da grade na melhor solução, agrupados por diário.
+  const porDiario = new Map()
   for (const b of estado.ativos) {
     if (b.h0 >= 0) continue
-    const item = porAtribuicao.get(b.a) ?? {
-      atribuicaoId: inst.problema.atribuicoes[b.a].id,
+    const item = porDiario.get(b.a) ?? {
+      diarioId: inst.problema.diarios[b.a].id,
       aulasFaltantes: 0,
       motivos: diagnosticar(estado, b),
     }
     item.aulasFaltantes += b.tam
-    porAtribuicao.set(b.a, item)
+    porDiario.set(b.a, item)
   }
 
   return {
     aulas,
-    naoAlocados: [...porAtribuicao.values()],
+    naoAlocados: [...porDiario.values()],
     ...relatorio,
     semente: opcoes.semente,
     iteracoes: melhoria.iteracoes,

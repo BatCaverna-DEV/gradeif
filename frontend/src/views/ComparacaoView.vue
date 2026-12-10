@@ -180,8 +180,8 @@ watch(
   { immediate: true }
 )
 
-// Aulas de uma lista sem par na outra (mesma atribuição, horário e sala).
-const chave = (a) => `${a.atribuicaoId}|${a.horarioId}|${a.salaId ?? ''}`
+// Aulas de uma lista sem par na outra (mesmo diário, horário e sala).
+const chave = (a) => `${a.diarioId}|${a.horarioId}|${a.salaId ?? ''}`
 function semPar(lista, outra) {
   const contagem = new Map()
   for (const a of outra) contagem.set(chave(a), (contagem.get(chave(a)) ?? 0) + 1)

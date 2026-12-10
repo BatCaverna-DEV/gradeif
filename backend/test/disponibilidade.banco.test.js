@@ -5,7 +5,7 @@ import { criarApp } from '../src/app.js'
 import { db, encerrarBanco } from '../src/db/knex.js'
 import { montarProblema } from '../src/servicos/problema.js'
 import { GESTOR, criarGestor, criarPeriodo, limparBanco } from './ajuda/banco.js'
-import { importarTudo } from './ajuda/planilhas.js'
+import { criarCenario } from './ajuda/cenario.js'
 
 const banco = inject('bancoDisponivel')
 
@@ -22,7 +22,7 @@ describe.skipIf(!banco)('disponibilidade por horário', () => {
   beforeEach(async () => {
     await limparBanco()
     ;({ periodoId } = await criarPeriodo())
-    await importarTudo(periodoId)
+    await criarCenario(periodoId)
     await criarGestor('presidente')
     app = criarApp()
     gestor = request.agent(app)

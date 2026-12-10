@@ -60,11 +60,6 @@ export const http = {
   put: (url, corpo) => requisitar('PUT', url, corpo ?? {}),
   delete: (url) => requisitar('DELETE', url),
   // Envia arquivos em multipart/form-data, todos no mesmo campo.
-  enviar: (url, campo, arquivos) => {
-    const dados = new FormData()
-    for (const arquivo of arquivos) dados.append(campo, arquivo, arquivo.name)
-    return requisitar('POST', url, dados)
-  },
 }
 
 // Formata detalhes de validação ([{ campo, mensagem }]) para exibição.

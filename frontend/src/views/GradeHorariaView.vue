@@ -4,8 +4,8 @@
       <RouterLink :to="{ name: 'periodos' }" class="small">&larr; Períodos letivos</RouterLink>
       <h1 class="h3 mb-0 mt-1">Turnos e tempos de aula</h1>
       <p class="text-body-secondary mb-0">
-        Período {{ periodo?.nome }}. Os tempos definidos aqui se repetem em todos os dias letivos
-        marcados.
+        Período {{ periodo?.descricao }}. Os tempos definidos aqui se repetem em todos os dias
+        letivos marcados.
       </p>
     </header>
 

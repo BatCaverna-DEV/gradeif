@@ -8,7 +8,7 @@ Este diretório equivale ao pacote `core` da descrição (seção 6): regras, av
 | ------------------------- | ------------ | ------------------------------------------------------------------------- |
 | `problema.js`             | F2-01        | Esquemas Zod do problema e da solução                                     |
 | `instancia.js`            | F2-01        | Problema validado e indexado por posição; aponta referências inexistentes |
-| `grade.js`                | F2-02        | Grade em memória com índices por professor, turma, sala e atribuição      |
+| `grade.js`                | F2-02        | Grade em memória com índices por professor, turma, sala e diário          |
 | `restricoes/catalogo.js`  | seção 4      | Códigos, descrições, pesos e parâmetros iniciais de R1–R8 e F1–F10        |
 | `restricoes/index.js`     | F2-03        | Interface comum de restrição e registro por código                        |
 | `restricoes/rigidas.js`   | F2-04, F2-05 | R1 a R8                                                                   |
@@ -26,13 +26,13 @@ Este diretório equivale ao pacote `core` da descrição (seção 6): regras, av
 ```js
 {
   codigo: 'R1',
-  escopo: 'professor', // ou 'turma', 'sala', 'atribuicao'
+  escopo: 'professor', // ou 'turma', 'sala', 'diario'
   custo(grade, r, config),      // custo sem peso de uma unidade do escopo
   violacoes(grade, r, config),  // a mesma avaliação, descrita
 }
 ```
 
-O custo da grade é a soma do custo de cada unidade. Um movimento só recalcula as unidades que tocou: as atribuições, turmas e professores das aulas movidas e as salas de origem e destino. O teste `solver.test.js` confere, depois de milhares de movimentos aleatórios, que o resultado incremental é igual ao da avaliação completa.
+O custo da grade é a soma do custo de cada unidade. Um movimento só recalcula as unidades que tocou: os diários, turmas e professores das aulas movidas e as salas de origem e destino. O teste `solver.test.js` confere, depois de milhares de movimentos aleatórios, que o resultado incremental é igual ao da avaliação completa.
 
 ## Pontuação
 
@@ -44,9 +44,9 @@ O custo da grade é a soma do custo de cada unidade. Um movimento só recalcula 
 
 | Código | Como é medida                                                                                                                                |
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| R2     | Atribuições da mesma turma com o mesmo `grupoParalelo` podem ocupar o mesmo horário; a capacidade exigida (R7) é dividida entre elas.        |
+| R2     | Diários da mesma turma com o mesmo `grupoParalelo` podem ocupar o mesmo horário; a capacidade exigida (R7) é dividida entre elas.            |
 | R7     | Se o problema tem salas, aula sem sala também viola.                                                                                         |
-| F1     | Em cada dia, sequências de tempos seguidos da atribuição; aulas que não completam bloco contam, descontada a sobra natural.                  |
+| F1     | Em cada dia, sequências de tempos seguidos do diário; aulas que não completam bloco contam, descontada a sobra natural.                      |
 | F2, F6 | Tempos vagos entre a primeira e a última aula de cada turno e dia.                                                                           |
 | F3     | Aula à noite no dia d e num dos `primeirosTempos` (2) da manhã do dia d + 1. Turnos reconhecidos pelo nome ou por `turnoNoite`/`turnoManha`. |
 | F5     | Indisponibilidade não rígida de professor. A de turma e sala não tem efeito.                                                                 |

@@ -228,13 +228,6 @@ const GRUPOS = [
         gestor: true,
         tambem: ['grade-horaria'],
       },
-      {
-        nome: 'importacao',
-        rotulo: 'Importação',
-        icone: 'cloud-arrow-up',
-        gestor: true,
-        tambem: ['batcaverna'],
-      },
       { nome: 'dados', rotulo: 'Dados', icone: 'database', gestor: true },
       { nome: 'disponibilidade', rotulo: 'Disponibilidade', icone: 'calendar-x' },
       { nome: 'restricoes', rotulo: 'Restrições', icone: 'sliders', gestor: true },
@@ -256,7 +249,7 @@ const GRUPOS = [
         rotulo: 'Horários',
         icone: 'collection',
         gestor: true,
-        tambem: ['versao', 'horario-atribuicoes', 'comparar'],
+        tambem: ['versao', 'horario-diarios', 'comparar'],
       },
       {
         nome: 'exportacoes',
@@ -339,7 +332,7 @@ async function trocarSenha() {
 
 const opcoesPeriodo = computed(() =>
   periodoStore.periodos.length
-    ? periodoStore.periodos.map((p) => ({ value: p.id, text: `Período ${p.nome}` }))
+    ? periodoStore.periodos.map((p) => ({ value: p.id, text: `Período ${p.descricao}` }))
     : [{ value: null, text: 'Sem períodos' }]
 )
 

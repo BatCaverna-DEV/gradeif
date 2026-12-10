@@ -62,7 +62,7 @@ export async function carregarGrade(periodoId, versaoId) {
   const ordenar = (mapa) =>
     [...mapa].map(([id, nome]) => ({ id, nome })).sort((x, y) => x.nome.localeCompare(y.nome))
   return {
-    periodo: { id: periodo.id, nome: periodo.nome },
+    periodo: { id: periodo.id, descricao: periodo.descricao },
     versao,
     gradeHoraria,
     aulas,
@@ -666,8 +666,8 @@ function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
 
   const ultima = corpo.length
   const contexto = variosTurnos
-    ? `Horário ${periodo.nome} · ${turnos.map((t) => t.nome).join(' e ')} · ${aulas.length} aulas por semana`
-    : `Horário ${periodo.nome} · Turno ${principal.nome} · ${aulas.length} aulas por semana`
+    ? `Horário ${periodo.descricao} · ${turnos.map((t) => t.nome).join(' e ')} · ${aulas.length} aulas por semana`
+    : `Horário ${periodo.descricao} · Turno ${principal.nome} · ${aulas.length} aulas por semana`
 
   return {
     orientacao,
@@ -731,7 +731,7 @@ function paginaDoRecurso(dados, tipo, recurso, { quebra, sumario }) {
   return [
     cabecalhoDaPagina(dados, {
       titulo: jaTemRotulo ? recurso.nome : `${rotulo} ${recurso.nome}`,
-      contexto: `Horário ${dados.periodo.nome} · ${aulas.length} ${aulas.length === 1 ? 'aula' : 'aulas'} por semana`,
+      contexto: `Horário ${dados.periodo.descricao} · ${aulas.length} ${aulas.length === 1 ? 'aula' : 'aulas'} por semana`,
       largura: A4.altura - MARGENS[0] - MARGENS[2],
       tocItem: sumario ? `sumario-${tipo}` : false,
       pageBreak: quebra ? 'before' : undefined,
@@ -752,7 +752,7 @@ function documento(dados, conteudo, titulo, { orientacao = 'landscape' } = {}) {
     pageSize: 'A4',
     pageOrientation: orientacao,
     pageMargins: MARGENS,
-    info: { title: titulo, author: INSTITUICAO, subject: `Horário ${periodo.nome}` },
+    info: { title: titulo, author: INSTITUICAO, subject: `Horário ${periodo.descricao}` },
     footer: (pagina, total, tamanho) => ({
       stack: [
         {
@@ -770,7 +770,7 @@ function documento(dados, conteudo, titulo, { orientacao = 'landscape' } = {}) {
         },
         {
           columns: [
-            { text: `Horário ${periodo.nome} · ${versao.nome} · ${situacaoDa(versao)}` },
+            { text: `Horário ${periodo.descricao} · ${versao.nome} · ${situacaoDa(versao)}` },
             {
               text: `Gerado em ${gerado}  ·  Página ${pagina} de ${total}`,
               alignment: 'right',
@@ -819,7 +819,7 @@ function capaDoCampus(dados) {
               color: COR.verde,
               characterSpacing: 0.8,
             },
-            { text: `Horário ${periodo.nome}`, fontSize: 34, bold: true, color: COR.tinta },
+            { text: `Horário ${periodo.descricao}`, fontSize: 34, bold: true, color: COR.tinta },
             { text: 'Turmas, professores e salas', fontSize: 12, color: COR.suave },
           ],
           margin: [16, 2, 0, 0],
@@ -890,8 +890,8 @@ export async function gerarPdf(dados, { tipo, recursoId = null }) {
       for (const r of recursos[t])
         conteudo.push(...paginaDoRecurso(dados, t, r, { quebra: true, sumario: true }))
     }
-    titulo = `Horário ${periodo.nome} — campus`
-    nomeArquivo = nomeDeArquivo('horario', periodo.nome, 'campus') + '.pdf'
+    titulo = `Horário ${periodo.descricao} — campus`
+    nomeArquivo = nomeDeArquivo('horario', periodo.descricao, 'campus') + '.pdf'
   } else if (tipo === 'turma') {
     let lista = dados.recursos.turma
     if (recursoId != null) {
@@ -903,8 +903,8 @@ export async function gerarPdf(dados, { tipo, recursoId = null }) {
       paginaDaTurma(dados, r, { quebra: k > 0, sumario: false, margens: MARGENS })
     )
     const escopo = recursoId != null ? lista[0].nome : TITULOS.turma
-    titulo = `Horário ${dados.periodo.nome} — ${escopo}`
-    nomeArquivo = nomeDeArquivo('horario', dados.periodo.nome, escopo) + '.pdf'
+    titulo = `Horário ${dados.periodo.descricao} — ${escopo}`
+    nomeArquivo = nomeDeArquivo('horario', dados.periodo.descricao, escopo) + '.pdf'
     conteudo = paginas.flatMap((p) => p.conteudo)
     orientacao = paginas[0].orientacao
   } else {
@@ -916,8 +916,8 @@ export async function gerarPdf(dados, { tipo, recursoId = null }) {
     if (!lista.length) throw new ErroValidacao([], `Nenhum(a) ${tipo} com aulas nesta versão`)
     conteudo = lista.flatMap((r, k) => paginaDoRecurso(dados, tipo, r, { quebra: k > 0 }))
     const escopo = recursoId != null ? lista[0].nome : TITULOS[tipo]
-    titulo = `Horário ${dados.periodo.nome} — ${escopo}`
-    nomeArquivo = nomeDeArquivo('horario', dados.periodo.nome, escopo) + '.pdf'
+    titulo = `Horário ${dados.periodo.descricao} — ${escopo}`
+    nomeArquivo = nomeDeArquivo('horario', dados.periodo.descricao, escopo) + '.pdf'
   }
   const buffer = await pdfmake
     .createPdf(documento(dados, conteudo, titulo, { orientacao }))
@@ -994,7 +994,7 @@ export async function gerarXlsx(dados) {
   sobre.columns = [{ width: 22 }, { width: 60 }]
   sobre.addRows([
     ['Instituição', INSTITUICAO],
-    ['Período', periodo.nome],
+    ['Período', periodo.descricao],
     ['Versão', `${versao.nome}${versao.publicada ? ' (publicada)' : ' (não publicada)'}`],
     ['Aulas', linhas.length],
     ['Gerado em', dataHora()],
@@ -1004,7 +1004,7 @@ export async function gerarXlsx(dados) {
 
   return {
     buffer: Buffer.from(await livro.xlsx.writeBuffer()),
-    nomeArquivo: nomeDeArquivo('aulas', periodo.nome, versao.nome) + '.xlsx',
+    nomeArquivo: nomeDeArquivo('aulas', periodo.descricao, versao.nome) + '.xlsx',
   }
 }
 

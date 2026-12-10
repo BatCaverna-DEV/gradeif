@@ -12,7 +12,7 @@ import { gerarProblemaFicticio } from '../scripts/problema-ficticio.js'
 import { M, N, h, problemaBase } from './ajuda/problema.js'
 
 describe('grade em memória', () => {
-  it('indexa por professor, turma, sala e atribuição e desfaz ao retirar', () => {
+  it('indexa por professor, turma, sala e diário e desfaz ao retirar', () => {
     const inst = criarInstancia(problemaBase())
     const g = new Grade(inst)
     const hor = inst.idx.horario.get(h(1, M, 1))
@@ -20,14 +20,14 @@ describe('grade em memória', () => {
     expect(g.professorLivre(0, hor)).toBe(false)
     expect(g.salaLivre(0, hor)).toBe(false)
     expect(g.aulasDaTurma(0, hor)).toEqual([i])
-    expect(g.porAtribuicao[0]).toEqual([i])
+    expect(g.porDiario[0]).toEqual([i])
     g.retirar(i)
     expect(g.professorLivre(0, hor)).toBe(true)
     expect(g.porProfessor[0]).toEqual([])
     expect(g.hor[i]).toBe(-1)
   })
 
-  it('aceita na turma só atribuições do mesmo grupo paralelo', () => {
+  it('aceita na turma só diários do mesmo grupo paralelo', () => {
     const inst = criarInstancia(problemaBase())
     const g = new Grade(inst)
     const hor = inst.idx.horario.get(h(1, M, 1))
@@ -58,7 +58,7 @@ describe('avaliação incremental', () => {
     for (const b of estado.ativos) {
       if (rnd.proximo() < 0.5) continue
       const d = estado.dominio(b.a, b.tam)
-      estado.posicionar(b, rnd.escolher(d), inst.S ? rnd.escolher(inst.atrSalas[b.a]) : -1)
+      estado.posicionar(b, rnd.escolher(d), inst.S ? rnd.escolher(inst.diarioSalas[b.a]) : -1)
     }
     conferir(estado)
     for (let k = 1; k <= 3000; k++) {
@@ -132,18 +132,18 @@ describe('solver', () => {
   })
 
   it('mantém aulas fixadas no lugar', () => {
-    const fixa = { atribuicaoId: 1, horarioId: h(3, M, 3), salaId: 2 }
+    const fixa = { diarioId: 1, horarioId: h(3, M, 3), salaId: 2 }
     const s = resolver(rapido({ aulasFixadas: [fixa] }))
     expect(s.aulas).toContainEqual({ ...fixa, fixada: true })
-    expect(s.aulas.filter((a) => a.atribuicaoId === 1)).toHaveLength(4)
+    expect(s.aulas.filter((a) => a.diarioId === 1)).toHaveLength(4)
     expect(s.pontuacaoPorRestricao.R8).toBe(0)
     expect(s.valida).toBe(true)
   })
 
   it('não falha quando todas as aulas estão fixadas', () => {
     const primeira = resolver(rapido())
-    const aulasFixadas = primeira.aulas.map(({ atribuicaoId, horarioId, salaId }) => ({
-      atribuicaoId,
+    const aulasFixadas = primeira.aulas.map(({ diarioId, horarioId, salaId }) => ({
+      diarioId,
       horarioId,
       salaId,
     }))
@@ -155,7 +155,7 @@ describe('solver', () => {
     expect(validarSolucao(s).valida).toBe(true)
   })
 
-  it('explica por que uma atribuição ficou sem lugar', () => {
+  it('explica por que um diário ficou sem lugar', () => {
     // Bruno indisponível em todo o matutino: POR e PROG-A da INF1M não têm onde ficar.
     const indisponibilidades = []
     for (let dia = 1; dia <= 5; dia++)
@@ -163,7 +163,7 @@ describe('solver', () => {
         indisponibilidades.push({ tipoRecurso: 'professor', recursoId: 2, horarioId: h(dia, M, t) })
     const s = resolver(rapido({ indisponibilidades }))
     expect(s.valida).toBe(false)
-    const por = s.naoAlocados.find((n) => n.atribuicaoId === 2)
+    const por = s.naoAlocados.find((n) => n.diarioId === 2)
     expect(por.aulasFaltantes).toBe(2)
     expect(por.motivos[0]).toBe('R6: professor Bruno indisponível em 20 de 20 posições')
     expect(s.pontuacaoPorRestricao.R4).toBe(4)
@@ -183,7 +183,7 @@ describe('solver', () => {
     p.horarios = p.horarios.filter((x) => x.turnoId !== N || x.ordem === 1)
     const s = resolver(p)
     expect(s.valida).toBe(true)
-    expect(s.aulas.filter((a) => a.atribuicaoId === 5)).toHaveLength(4)
+    expect(s.aulas.filter((a) => a.diarioId === 5)).toHaveLength(4)
     expect(s.pontuacaoPorRestricao.F1).toBeGreaterThan(0)
   })
 
@@ -207,7 +207,7 @@ describe('solver', () => {
     const p = rapido()
     // INF1M só com os dois primeiros tempos da manhã: 10 horários para 12 aulas.
     p.horarios = p.horarios.filter((x) => x.turnoId !== M || x.ordem <= 2)
-    p.atribuicoes = p.atribuicoes.map((a) => (a.id === 2 ? { ...a, aulasSemanais: 6 } : a))
+    p.diarios = p.diarios.map((a) => (a.id === 2 ? { ...a, aulasSemanais: 6 } : a))
     for (const semente of ['a', 'b', 'c']) {
       const s = validarSolucao(resolver({ ...p, opcoes: { ...p.opcoes, semente } }))
       const choques = s.violacoes.filter((v) => ['R1', 'R2', 'R3'].includes(v.codigo))
