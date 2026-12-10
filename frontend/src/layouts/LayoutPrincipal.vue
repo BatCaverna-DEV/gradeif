@@ -578,7 +578,7 @@ async function sair() {
 .conteudo {
   flex: 1;
   width: 100%;
-  max-width: 1600px;
+  min-width: 0;
   padding: 1.75rem;
 }
 .btn-icone {
