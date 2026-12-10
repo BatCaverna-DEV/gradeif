@@ -9,7 +9,7 @@ import { SEM_SALA_LIVRE } from './estado.js'
 function salaPara(estado, b, hs, rnd) {
   const { inst } = estado
   if (inst.S === 0) return -1
-  const candidatas = inst.atrSalas[b.a]
+  const candidatas = inst.diarioSalas[b.a]
   if (b.s >= 0 && candidatas.includes(b.s) && estado.salaServe(b.s, hs)) return b.s
   const livre = estado.escolherSala(b, hs)
   return livre === SEM_SALA_LIVRE ? rnd.escolher(candidatas) : livre
@@ -31,7 +31,7 @@ export function moverBloco(estado, rnd) {
 export function trocarBlocos(estado, rnd) {
   const b1 = rnd.escolher(estado.ativos)
   if (b1.h0 < 0) return null
-  const colegas = estado.porTurma[estado.inst.atrTurma[b1.a]]
+  const colegas = estado.porTurma[estado.inst.diarioTurma[b1.a]]
   for (let tentativa = 0; tentativa < 4; tentativa++) {
     const b2 = rnd.escolher(colegas)
     if (b2 === b1 || b2.h0 < 0 || b2.tam !== b1.tam || b2.a === b1.a) continue
@@ -54,7 +54,7 @@ export function trocarBlocos(estado, rnd) {
 export function trocarSala(estado, rnd) {
   const b = rnd.escolher(estado.ativos)
   if (b.h0 < 0) return null
-  const candidatas = estado.inst.atrSalas[b.a]
+  const candidatas = estado.inst.diarioSalas[b.a]
   if (candidatas.length < 2) return null
   const s = rnd.escolher(candidatas)
   if (s === b.s) return null

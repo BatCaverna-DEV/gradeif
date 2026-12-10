@@ -88,13 +88,13 @@ describe('instância do problema', () => {
 
   it('divide a capacidade necessária entre os grupos paralelos', () => {
     const inst = criarInstancia(problemaBase())
-    expect(inst.atrCapacidade[2]).toBe(15)
-    expect(inst.atrSalas[2]).toEqual([2]) // só o laboratório serve
+    expect(inst.diarioCapacidade[2]).toBe(15)
+    expect(inst.diarioSalas[2]).toEqual([2]) // só o laboratório serve
   })
 
   it('aponta referências inexistentes', () => {
     const p = problemaBase()
-    p.atribuicoes[0].professores = [99]
+    p.diarios[0].professores = [99]
     p.turmas[0].turnosPermitidos = [7]
     let erro
     try {
@@ -106,7 +106,7 @@ describe('instância do problema', () => {
     expect(erro.detalhes).toEqual(
       expect.arrayContaining([
         'Turma INF1M: turno 7 não existe',
-        'Atribuição 1: professor 99 não existe',
+        'Diário 1: professor 99 não existe',
       ])
     )
   })
@@ -118,20 +118,20 @@ describe('formato do problema', () => {
     turmas: [{ id: 1, codigo: 'INF1M', turnosPermitidos: [1] }],
     professores: [{ id: 1, nome: 'Ana' }],
     salas: [{ id: 1, nome: 'Sala 1' }],
-    atribuicoes: [{ id: 1, turmaId: 1, disciplinaId: 1, professores: [1], aulasSemanais: 2 }],
+    diarios: [{ id: 1, turmaId: 1, disciplinaId: 1, professores: [1], aulasSemanais: 2 }],
   }
 
   it('aceita um problema mínimo e preenche os padrões', () => {
     const p = validarProblema(minimo)
-    expect(p.atribuicoes[0].tamanhoBloco).toBe(1)
+    expect(p.diarios[0].tamanhoBloco).toBe(1)
     expect(p.opcoes.semente).toBe('1')
     expect(p.aulasFixadas).toEqual([])
   })
 
-  it('recusa atribuição sem professor', () => {
+  it('recusa diário sem professor', () => {
     const invalido = {
       ...minimo,
-      atribuicoes: [{ ...minimo.atribuicoes[0], professores: [] }],
+      diarios: [{ ...minimo.diarios[0], professores: [] }],
     }
     expect(() => validarProblema(invalido)).toThrow()
   })

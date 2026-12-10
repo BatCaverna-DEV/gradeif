@@ -1,5 +1,5 @@
 // Editor de cada horário (versao_grade.editor_id): um editor por vez.
-// Só o editor altera o horário (atribuições, disponibilidade, geração, editor de
+// Só o editor altera o horário (diários, disponibilidade, geração, editor de
 // grade, nome, publicação e exclusão); os outros gestores apenas visualizam e
 // podem duplicar. Quem cria o horário vira o editor. O editor transfere a edição
 // para outro gestor ativo. Um horário sem editor válido (nenhum, ou a conta do

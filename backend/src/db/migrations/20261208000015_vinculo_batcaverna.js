@@ -1,4 +1,5 @@
-// Vínculos da sincronização com o Batcaverna (ver docs/sincronia.md).
+// Vínculos da sincronização com o Batcaverna (removida em 09/12/2026; a tabela fica
+// sem uso até a sincronização ser refeita).
 //   calendario → o calendário do Batcaverna que alimenta o período (um por período);
 //   turma      → a turma do GradeIF que recebe os diários de uma turma do Batcaverna,
 //                ou "ignorada" (turma falsa, de outro campus...).

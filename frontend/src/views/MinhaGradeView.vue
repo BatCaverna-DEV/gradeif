@@ -38,7 +38,7 @@ watch(
           params: { periodoId: periodo.id, tipo: 'professor', recursoId: professorId },
         })
       } else {
-        mensagem.value = `A grade do período ${periodo.nome} ainda não foi publicada.`
+        mensagem.value = `A grade do período ${periodo.descricao} ainda não foi publicada.`
       }
     } catch (e) {
       mensagem.value = mensagemDeErro(e)

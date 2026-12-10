@@ -69,8 +69,6 @@ export function gerarProblemaFicticio({
   }
 
   // Professores por disciplina: cada um com até 16 aulas daquela disciplina.
-  const disciplinas = [...INTEGRADO, ...SUBSEQUENTE].map(([sigla], i) => ({ id: i + 1, sigla }))
-  const idDisciplina = new Map(disciplinas.map((d) => [d.sigla, d.id]))
   const professores = []
   const fila = new Map()
   for (const [sigla, aulas] of [...INTEGRADO, ...SUBSEQUENTE]) {
@@ -85,17 +83,17 @@ export function gerarProblemaFicticio({
     fila.set(sigla, { ids, proximo: 0, carga: new Map(ids.map((i) => [i, 0])) })
   }
 
-  const atribuicoes = []
+  const diarios = []
   for (const t of turmas) {
     for (const [sigla, aulas, bloco, ambiente] of t.grade) {
       const f = fila.get(sigla)
       // Professor menos carregado da disciplina.
       const prof = [...f.carga].sort((x, y) => x[1] - y[1])[0][0]
       f.carga.set(prof, f.carga.get(prof) + aulas)
-      atribuicoes.push({
-        id: atribuicoes.length + 1,
+      diarios.push({
+        id: diarios.length + 1,
         turmaId: t.id,
-        disciplinaId: idDisciplina.get(sigla),
+        sigla,
         rotulo: `${t.codigo} · ${sigla}`,
         tipoAmbiente: ambiente,
         professores: [prof],
@@ -157,7 +155,7 @@ export function gerarProblemaFicticio({
     turmas: turmas.map(({ grade: _g, ...t }) => t),
     professores,
     salas,
-    atribuicoes,
+    diarios,
     indisponibilidades,
     restricoes: [],
     aulasFixadas: [],

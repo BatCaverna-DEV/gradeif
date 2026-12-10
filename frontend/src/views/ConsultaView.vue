@@ -146,7 +146,9 @@ const periodoId = ref(Number(rota.params.periodoId) || null)
 const tipo = ref(VISOES.some((v) => v.valor === rota.params.tipo) ? rota.params.tipo : 'turma')
 const recursoId = ref(Number(rota.params.recursoId) || null)
 
-const opcoesPeriodo = computed(() => periodos.value.map((p) => ({ value: p.id, text: p.nome })))
+const opcoesPeriodo = computed(() =>
+  periodos.value.map((p) => ({ value: p.id, text: p.descricao }))
+)
 const rotuloTipo = computed(() => VISOES.find((v) => v.valor === tipo.value).rotulo)
 const opcoesRecurso = computed(() => [
   { value: null, text: 'Escolha…', disabled: true },

@@ -1,4 +1,4 @@
-// Definição dos cinco cadastros da tela de dados (F1-21): colunas da tabela,
+// Definição dos quatro cadastros da tela de dados (F1-21): colunas da tabela,
 // campos de busca e campos do formulário de correção.
 // Os nomes dos campos do formulário são os mesmos que a API espera no PUT.
 
@@ -8,17 +8,32 @@ const NIVEIS = [
   { value: 'superior', text: 'Superior' },
 ]
 
+// Disciplina do diário: nome, sigla e o ambiente que ela exige (regra R7).
+export const CAMPOS_DISCIPLINA = [
+  { campo: 'disciplina', rotulo: 'Disciplina', tipo: 'texto', tamanho: 150 },
+  {
+    campo: 'sigla',
+    rotulo: 'Sigla',
+    tipo: 'texto',
+    tamanho: 20,
+    ajuda: 'Em branco: gerada pelas iniciais do nome. Não pode repetir na turma.',
+  },
+  {
+    campo: 'tipoAmbiente',
+    rotulo: 'Tipo de ambiente exigido',
+    tipo: 'texto',
+    tamanho: 40,
+    ajuda: 'Deve coincidir com o tipo das salas (ex.: sala, laboratorio de informatica).',
+  },
+]
+
 export const ENTIDADES = [
   {
     chave: 'professores',
     titulo: 'Professores',
     compartilhado: true,
-    // Professores, turmas, disciplinas e salas podem ser cadastrados à mão; as
-    // atribuições da oferta vêm da planilha.
-    novo: {
-      rotulo: 'Novo professor',
-      valores: { nome: '', siape: '', email: '', cor: '', cargaMaxima: 20, ativo: true },
-    },
+    // Não há cadastro manual: professores, turmas e diários vêm do Batcaverna. Aqui eles
+    // são consultados e completados; os campos com doBatcaverna ficam só leitura.
     placeholder: 'Buscar por nome, SIAPE ou e-mail',
     colunas: [
       { key: 'cor', label: 'Cor' },
@@ -37,15 +52,16 @@ export const ENTIDADES = [
     busca: ['nome', 'siape', 'email'],
     rotulo: (p) => (p.siape ? `${p.nome} (SIAPE ${p.siape})` : p.nome),
     formulario: [
-      { campo: 'nome', rotulo: 'Nome', tipo: 'texto', tamanho: 120 },
+      { campo: 'nome', rotulo: 'Nome', tipo: 'texto', tamanho: 120, doBatcaverna: true },
       {
         campo: 'siape',
         rotulo: 'SIAPE',
         tipo: 'texto',
         tamanho: 12,
-        ajuda: 'Opcional. Professores vindos da planilha de oferta são reconhecidos pelo nome.',
+        ajuda: 'Opcional.',
+        doBatcaverna: true,
       },
-      { campo: 'email', rotulo: 'E-mail', tipo: 'email', tamanho: 120 },
+      { campo: 'email', rotulo: 'E-mail', tipo: 'email', tamanho: 120, doBatcaverna: true },
       {
         campo: 'cor',
         // O formulário edita só a cor escolhida; vazia = automática.
@@ -68,19 +84,16 @@ export const ENTIDADES = [
         ajuda: 'Inativos ficam fora das próximas gerações de grade.',
       },
     ],
-    avisoExclusao: 'Só é possível excluir professor que não está em nenhuma atribuição.',
+    avisoExclusao:
+      'Só é possível excluir professor que não está em nenhum diário (e que não veio do Batcaverna).',
   },
   {
     chave: 'turmas',
     titulo: 'Turmas',
-    // Turmas do semestre (período): valem para todos os horários dele.
-    novo: {
-      rotulo: 'Nova turma',
-      valores: { codigo: '', curso: '', nivel: 'integrado', turnos: [], numeroAlunos: 0 },
-    },
-    placeholder: 'Buscar por código, curso ou nível',
+    placeholder: 'Buscar por código, descrição, curso ou nível',
     colunas: [
       { key: 'codigo', label: 'Código', sortable: true },
+      { key: 'descricao', label: 'No Batcaverna', formatter: (v) => v ?? '' },
       { key: 'curso', label: 'Curso', sortable: true },
       { key: 'nivel', label: 'Nível', sortable: true },
       { key: 'turnos', label: 'Turnos' },
@@ -93,15 +106,15 @@ export const ENTIDADES = [
         formatter: (_v, _k, t) => t.aulasSemanais,
       },
     ],
-    busca: ['codigo', 'curso', 'nivel'],
+    busca: ['codigo', 'descricao', 'curso', 'nivel'],
     rotulo: (t) => `turma ${t.codigo}`,
     formulario: [
       {
         campo: 'codigo',
         rotulo: 'Código',
         tipo: 'texto',
-        tamanho: 40,
-        ajuda: 'Chave usada na importação de planilhas.',
+        tamanho: 50,
+        ajuda: 'Nome curto da turma nas grades e no PDF. Não pode repetir no período.',
       },
       {
         campo: 'curso',
@@ -109,57 +122,23 @@ export const ENTIDADES = [
         tipo: 'texto',
         tamanho: 120,
         ajuda: 'Um nome novo cria o curso.',
+        doBatcaverna: true,
       },
-      { campo: 'nivel', rotulo: 'Nível', tipo: 'select', opcoes: NIVEIS },
+      { campo: 'nivel', rotulo: 'Nível', tipo: 'select', opcoes: NIVEIS, doBatcaverna: true },
       { campo: 'turnos', rotulo: 'Turnos permitidos', tipo: 'checkboxes' },
       { campo: 'numeroAlunos', rotulo: 'Número de alunos', tipo: 'numero', min: 0, max: 1000 },
     ],
     avisoExclusao:
-      'As atribuições da turma também serão excluídas. Turmas com aulas na grade não podem ser excluídas.',
+      'Os diários da turma também serão excluídos. Turmas com aulas na grade não podem ser excluídas. Turmas do Batcaverna saem pela sincronização.',
   },
   {
-    chave: 'disciplinas',
-    titulo: 'Disciplinas',
-    compartilhado: true,
-    novo: {
-      rotulo: 'Nova disciplina',
-      valores: { sigla: '', nome: '', tipoAmbiente: 'sala' },
-    },
-    placeholder: 'Buscar por sigla, nome ou ambiente',
-    colunas: [
-      { key: 'sigla', label: 'Sigla', sortable: true },
-      { key: 'nome', label: 'Nome', sortable: true },
-      { key: 'tipoAmbiente', label: 'Tipo de ambiente', sortable: true },
-      { key: 'atribuicoes', label: 'Atribuições no período', sortable: true },
-    ],
-    busca: ['sigla', 'nome', 'tipoAmbiente'],
-    rotulo: (d) => `${d.sigla} (${d.nome})`,
-    formulario: [
-      {
-        campo: 'sigla',
-        rotulo: 'Sigla',
-        tipo: 'texto',
-        tamanho: 20,
-        ajuda: 'Em branco num cadastro novo: gerada pelas iniciais do nome.',
-      },
-      { campo: 'nome', rotulo: 'Nome', tipo: 'texto', tamanho: 150 },
-      {
-        campo: 'tipoAmbiente',
-        rotulo: 'Tipo de ambiente exigido',
-        tipo: 'texto',
-        tamanho: 40,
-        ajuda: 'Deve coincidir com o tipo das salas (ex.: sala, laboratorio de informatica).',
-      },
-    ],
-    avisoExclusao: 'Só é possível excluir disciplina que não está em nenhuma atribuição.',
-  },
-  {
-    chave: 'atribuicoes',
-    titulo: 'Atribuições (oferta)',
+    chave: 'diarios',
+    titulo: 'Diários (oferta)',
     placeholder: 'Buscar por turma, disciplina ou professor',
     colunas: [
       { key: 'turma', label: 'Turma', sortable: true },
       { key: 'disciplina', label: 'Disciplina', sortable: true },
+      { key: 'tipoAmbiente', label: 'Ambiente', sortable: true },
       { key: 'professoresDetalhe', label: 'Professores' },
       { key: 'aulasSemanais', label: 'Aulas', sortable: true },
       { key: 'tamanhoBloco', label: 'Bloco', sortable: true },
@@ -168,13 +147,30 @@ export const ENTIDADES = [
     busca: [
       'turma',
       'disciplina',
-      'disciplinaNome',
+      'sigla',
+      'tipoAmbiente',
       (a) => a.professoresDetalhe.map((p) => `${p.nome} ${p.siape ?? ''}`).join(' '),
     ],
-    rotulo: (a) => `${a.turma} · ${a.disciplina}`,
+    rotulo: (a) => `${a.turma} · ${a.sigla}`,
     formulario: [
-      { campo: 'professores', rotulo: 'Professores', tipo: 'multiselect' },
-      { campo: 'aulasSemanais', rotulo: 'Aulas semanais', tipo: 'numero', min: 1, max: 40 },
+      ...CAMPOS_DISCIPLINA.map((c) =>
+        c.campo === 'disciplina' ? { ...c, doBatcaverna: true } : c
+      ),
+      {
+        campo: 'professores',
+        rotulo: 'Professores',
+        tipo: 'multiselect',
+        ajuda:
+          'O professor do diário vem do Batcaverna; acrescentar outro aqui (aula compartilhada) é mantido na sincronização.',
+      },
+      {
+        campo: 'aulasSemanais',
+        rotulo: 'Aulas semanais',
+        tipo: 'numero',
+        min: 1,
+        max: 40,
+        doBatcaverna: true,
+      },
       {
         campo: 'tamanhoBloco',
         rotulo: 'Tamanho do bloco (aulas geminadas)',
@@ -187,19 +183,16 @@ export const ENTIDADES = [
         rotulo: 'Grupo paralelo',
         tipo: 'texto',
         tamanho: 40,
-        ajuda: 'Atribuições da mesma turma com o mesmo grupo podem ocorrer no mesmo horário.',
+        ajuda: 'Diários da mesma turma com o mesmo grupo podem ocorrer no mesmo horário.',
       },
     ],
-    avisoExclusao: 'Atribuições com aulas na grade não podem ser excluídas.',
+    avisoExclusao:
+      'Diários com aulas na grade não podem ser excluídos. Diários do Batcaverna saem pela sincronização.',
   },
   {
     chave: 'salas',
     titulo: 'Salas',
     compartilhado: true,
-    novo: {
-      rotulo: 'Nova sala',
-      valores: { nome: '', tipo: 'sala', capacidade: 40, ativa: true },
-    },
     placeholder: 'Buscar por nome ou tipo',
     colunas: [
       { key: 'nome', label: 'Nome', sortable: true },
@@ -215,14 +208,14 @@ export const ENTIDADES = [
         rotulo: 'Nome',
         tipo: 'texto',
         tamanho: 60,
-        ajuda: 'Chave usada na importação de planilhas.',
+        ajuda: 'Único (sem diferenciar acento e maiúscula).',
       },
       {
         campo: 'tipo',
         rotulo: 'Tipo',
         tipo: 'texto',
         tamanho: 40,
-        ajuda: 'Deve coincidir com o tipo de ambiente das disciplinas.',
+        ajuda: 'Deve coincidir com o tipo de ambiente dos diários.',
       },
       { campo: 'capacidade', rotulo: 'Capacidade', tipo: 'numero', min: 1, max: 1000 },
       {

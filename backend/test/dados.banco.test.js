@@ -4,7 +4,7 @@ import request from 'supertest'
 import { db, encerrarBanco } from '../src/db/knex.js'
 import { criarApp } from '../src/app.js'
 import { GESTOR, criarGestor, criarPeriodo, limparBanco } from './ajuda/banco.js'
-import { importarTudo } from './ajuda/planilhas.js'
+import { criarCenario } from './ajuda/cenario.js'
 import { criarVersao } from '../src/servicos/versoes.js'
 
 const banco = inject('bancoDisponivel')
@@ -16,28 +16,27 @@ describe.skipIf(!banco)('dados (F1-21)', () => {
   let base
 
   const id = async (tabela, where) => (await db(tabela).where(where).first('id')).id
-  const atribuicaoId = async (turma, disciplina) =>
+  const diarioId = async (turma, disciplina) =>
     (
-      await db('atribuicao as a')
+      await db('diario as a')
         .join('turma as t', 't.id', 'a.turma_id')
-        .join('disciplina as d', 'd.id', 'a.disciplina_id')
-        .where({ 't.codigo': turma, 'd.sigla': disciplina })
+        .where({ 't.codigo': turma, 'a.sigla': disciplina })
         .whereNull('a.versao_id')
         .first('a.id')
     ).id
 
-  // Cria um horário (com cópia das atribuições da oferta) e põe nele uma aula da
-  // atribuição informada, para testar o impacto das correções.
-  async function alocar(atribuicao, sala) {
+  // Cria um horário (com cópia dos diários da oferta) e põe nele uma aula do
+  // diário informado, para testar o impacto das correções.
+  async function alocar(diario, sala) {
     const versao = await criarVersao(periodo.periodoId, { nome: 'Teste' })
-    const base = await db('atribuicao').where({ id: atribuicao }).first()
-    const copia = await db('atribuicao')
-      .where({ versao_id: versao.id, turma_id: base.turma_id, disciplina_id: base.disciplina_id })
+    const base = await db('diario').where({ id: diario }).first()
+    const copia = await db('diario')
+      .where({ versao_id: versao.id, turma_id: base.turma_id, sigla: base.sigla })
       .first('id')
     const horario = await db('horario').where({ turno_id: periodo.turnos.Matutino }).first('id')
     const [aulaId] = await db('aula').insert({
       versao_id: versao.id,
-      atribuicao_id: copia.id,
+      diario_id: copia.id,
       horario_id: horario.id,
       sala_id: sala,
     })
@@ -48,7 +47,7 @@ describe.skipIf(!banco)('dados (F1-21)', () => {
   beforeEach(async () => {
     await limparBanco()
     periodo = await criarPeriodo()
-    await importarTudo(periodo.periodoId)
+    await criarCenario(periodo.periodoId)
     await criarGestor()
     agente = request.agent(app)
     await agente.post('/api/auth/login').send(GESTOR).expect(200)
@@ -62,7 +61,7 @@ describe.skipIf(!banco)('dados (F1-21)', () => {
   describe('listagem', () => {
     it('professores trazem a carga atribuída no período', async () => {
       const { body } = await agente.get(`${base}/professores`).expect(200)
-      expect(body.map((p) => [p.nome, p.cargaAtribuida, p.atribuicoes, p.cargaMaxima])).toEqual([
+      expect(body.map((p) => [p.nome, p.cargaAtribuida, p.diarios, p.cargaMaxima])).toEqual([
         ['Ana Souza', 12, 3, 20],
         ['Bruno Lima', 4, 1, 16],
       ])
@@ -80,24 +79,21 @@ describe.skipIf(!banco)('dados (F1-21)', () => {
       })
     })
 
-    it('atribuições trazem turma, disciplina e professores', async () => {
-      const { body } = await agente.get(`${base}/atribuicoes`).expect(200)
-      const prog = body.find((a) => a.disciplina === 'PROG1')
+    it('diários trazem turma, disciplina, sigla, ambiente e professores', async () => {
+      const { body } = await agente.get(`${base}/diarios`).expect(200)
+      const prog = body.find((a) => a.sigla === 'PROG1')
       expect(prog).toMatchObject({
         turma: 'INF1M',
-        disciplinaNome: 'Programação I',
+        disciplina: 'Programação I',
+        tipoAmbiente: 'laboratorio de informatica',
         aulasSemanais: 4,
         tamanhoBloco: 2,
       })
       expect(prog.professoresDetalhe.map((p) => p.nome)).toEqual(['Ana Souza', 'Bruno Lima'])
     })
 
-    it('disciplinas e salas', async () => {
-      const disciplinas = (await agente.get(`${base}/disciplinas`).expect(200)).body
-      expect(disciplinas.map((d) => [d.sigla, d.atribuicoes])).toEqual([
-        ['MAT1', 2],
-        ['PROG1', 1],
-      ])
+    it('salas; disciplina não é mais cadastro', async () => {
+      await agente.get(`${base}/disciplinas`).expect(400)
       const salas = (await agente.get(`${base}/salas`).expect(200)).body
       expect(salas.map((s) => s.nome)).toEqual(['Lab. Informática', 'Sala 1'])
     })
@@ -155,7 +151,7 @@ describe.skipIf(!banco)('dados (F1-21)', () => {
 
     it('acrescentar turno à turma não marca nenhuma aula', async () => {
       const aula = await alocar(
-        await atribuicaoId('INF1M', 'MAT1'),
+        await diarioId('INF1M', 'MAT1'),
         await id('sala', { nome: 'Sala 1' })
       )
       const turma = await id('turma', { codigo: 'INF1M' })
@@ -168,9 +164,9 @@ describe.skipIf(!banco)('dados (F1-21)', () => {
     })
 
     it('mais alunos marca só as aulas em sala que deixa de comportar a turma', async () => {
-      const atribuicao = await atribuicaoId('INF1M', 'MAT1')
-      const naSala1 = await alocar(atribuicao, await id('sala', { nome: 'Sala 1' })) // 40 lugares
-      const noLab = await alocar(atribuicao, await id('sala', { nome: 'Lab. Informática' })) // 20
+      const diario = await diarioId('INF1M', 'MAT1')
+      const naSala1 = await alocar(diario, await id('sala', { nome: 'Sala 1' })) // 40 lugares
+      const noLab = await alocar(diario, await id('sala', { nome: 'Lab. Informática' })) // 20
       const turma = await id('turma', { codigo: 'INF1M' })
 
       // Menos alunos não afeta nada.
@@ -192,7 +188,7 @@ describe.skipIf(!banco)('dados (F1-21)', () => {
 
     it('retirar o turno da turma marca as aulas que estão nele', async () => {
       const aula = await alocar(
-        await atribuicaoId('INF1M', 'MAT1'),
+        await diarioId('INF1M', 'MAT1'),
         await id('sala', { nome: 'Sala 1' })
       )
       const turma = await id('turma', { codigo: 'INF1M' })
@@ -211,7 +207,7 @@ describe.skipIf(!banco)('dados (F1-21)', () => {
 
     it('corrigir só o código da turma não mexe na grade', async () => {
       const aula = await alocar(
-        await atribuicaoId('INF1M', 'MAT1'),
+        await diarioId('INF1M', 'MAT1'),
         await id('sala', { nome: 'Sala 1' })
       )
       const turma = await id('turma', { codigo: 'INF1M' })
@@ -248,26 +244,26 @@ describe.skipIf(!banco)('dados (F1-21)', () => {
       })
     })
 
-    it('troca os professores de uma atribuição da oferta sem mexer nos horários', async () => {
-      const mat = await atribuicaoId('INF1M', 'MAT1')
+    it('troca os professores de um diário da oferta sem mexer nos horários', async () => {
+      const mat = await diarioId('INF1M', 'MAT1')
       const bruno = await id('professor', { siape: '2222222' })
       const aula = await alocar(mat, await id('sala', { nome: 'Sala 1' }))
 
       await agente
-        .put(`${base}/atribuicoes/${mat}`)
+        .put(`${base}/diarios/${mat}`)
         .send({ professores: [bruno], aulasSemanais: 2, tamanhoBloco: 3, grupoParalelo: '' })
         .expect(400)
 
       const { body } = await agente
-        .put(`${base}/atribuicoes/${mat}`)
+        .put(`${base}/diarios/${mat}`)
         .send({ professores: [bruno], aulasSemanais: 4, tamanhoBloco: 2, grupoParalelo: '' })
         .expect(200)
       expect(body.registro.professoresDetalhe.map((p) => p.nome)).toEqual(['Bruno Lima'])
-      // O horário tem a própria cópia da atribuição: a aula dele não muda nem é marcada.
+      // O horário tem a própria cópia do diário: a aula dele não muda nem é marcada.
       expect(body).toMatchObject({ alterados: ['professores'], aulasMarcadas: 0 })
       expect(await revisar(aula)).toBe(0)
       const copia = await db('aula as au')
-        .join('atribuicao_professor as ap', 'ap.atribuicao_id', 'au.atribuicao_id')
+        .join('diario_professor as ap', 'ap.diario_id', 'au.diario_id')
         .join('professor as p', 'p.id', 'ap.professor_id')
         .where('au.id', aula)
         .pluck('p.nome')
@@ -276,7 +272,7 @@ describe.skipIf(!banco)('dados (F1-21)', () => {
 
     it('reduzir a capacidade da sala marca as aulas nela', async () => {
       const sala = await id('sala', { nome: 'Sala 1' })
-      const aula = await alocar(await atribuicaoId('INF1M', 'MAT1'), sala)
+      const aula = await alocar(await diarioId('INF1M', 'MAT1'), sala)
       const { body } = await agente
         .put(`${base}/salas/${sala}`)
         .send({ nome: 'Sala 1', tipo: 'Sala', capacidade: 20, ativa: true })
@@ -286,240 +282,157 @@ describe.skipIf(!banco)('dados (F1-21)', () => {
       expect(await revisar(aula)).toBe(1)
     })
 
-    it('não encontra atribuição de outro período', async () => {
+    it('não encontra diário de outro período', async () => {
       const outro = await criarPeriodo('2027.2')
-      const mat = await atribuicaoId('INF1M', 'MAT1')
+      const mat = await diarioId('INF1M', 'MAT1')
       await agente
-        .put(`/api/periodos/${outro.periodoId}/dados/atribuicoes/${mat}`)
+        .put(`/api/periodos/${outro.periodoId}/dados/diarios/${mat}`)
         .send({ professores: [1], aulasSemanais: 4, tamanhoBloco: 2 })
         .expect(404)
     })
   })
 
-  describe('cadastro de professor', () => {
-    const novo = {
-      nome: 'Carla Mendes',
-      siape: '',
-      email: 'Carla@IFMA.edu.br',
-      cargaMaxima: 16,
-      ativo: true,
-    }
-
+  describe('professor', () => {
     const professores = () => `${base}/professores`
-
-    it('cadastra professor sem SIAPE e ele aparece na lista', async () => {
-      const { body } = await agente.post(professores()).send(novo).expect(201)
-      expect(body.registro).toMatchObject({
-        nome: 'Carla Mendes',
-        siape: null,
-        email: 'carla@ifma.edu.br',
-        cargaMaxima: 16,
-        cargaAtribuida: 0,
-      })
-      const lista = (await agente.get(professores())).body
-      expect(lista.map((p) => p.nome)).toContain('Carla Mendes')
-    })
+    const corpo = { nome: 'Ana Souza', siape: '1111111', email: '', cargaMaxima: 16, ativo: true }
 
     it('cor automática, escolhida e de volta à automática', async () => {
-      const { body } = await agente.post(professores()).send(novo).expect(201)
-      const { id } = body.registro
-      expect(body.registro).toMatchObject({ corEscolhida: null })
-      const automatica = body.registro.cor
+      const ana = await id('professor', { siape: '1111111' })
+      const antes = (await agente.get(professores())).body.find((p) => p.id === ana)
+      expect(antes).toMatchObject({ corEscolhida: null })
+      const automatica = antes.cor
       expect(automatica).toMatch(/^#[0-9a-f]{6}$/)
 
       const escolhida = await agente
-        .put(`${professores()}/${id}`)
-        .send({ ...novo, cor: '#FF8800' })
+        .put(`${professores()}/${ana}`)
+        .send({ ...corpo, cor: '#FF8800' })
         .expect(200)
       expect(escolhida.body.registro).toMatchObject({ cor: '#ff8800', corEscolhida: '#ff8800' })
 
       const devolvida = await agente
-        .put(`${professores()}/${id}`)
-        .send({ ...novo, cor: '' })
+        .put(`${professores()}/${ana}`)
+        .send({ ...corpo, cor: '' })
         .expect(200)
       expect(devolvida.body.registro).toMatchObject({ cor: automatica, corEscolhida: null })
 
       await agente
-        .put(`${professores()}/${id}`)
-        .send({ ...novo, cor: 'laranja' })
+        .put(`${professores()}/${ana}`)
+        .send({ ...corpo, cor: 'laranja' })
         .expect(400)
     })
 
-    it('recusa nome ou SIAPE repetidos e dados inválidos', async () => {
-      await agente.post(professores()).send(novo).expect(201)
+    it('recusa renomear para o nome de outro professor', async () => {
+      const bruno = await id('professor', { siape: '2222222' })
       const nome = await agente
-        .post(professores())
-        .send({ ...novo, nome: 'carla  MENDES' })
+        .put(`${professores()}/${bruno}`)
+        .send({ ...corpo, nome: 'ana  SOUZA', siape: '2222222' })
         .expect(409)
       expect(nome.body.detalhes).toEqual([
         { campo: 'nome', mensagem: 'Já existe professor com este nome' },
       ])
-      await agente
-        .post(professores())
-        .send({ ...novo, nome: 'Outra', siape: '1111111' })
-        .expect(409)
-      await agente
-        .post(professores())
-        .send({ ...novo, nome: 'X', email: 'sem' })
-        .expect(400)
-      await agente.post(`${base}/turmas`).send({ codigo: 'X' }).expect(400)
-      // Renomear para o nome de outro também é recusado.
-      const bruno = await id('professor', { siape: '2222222' })
-      await agente
-        .put(`${professores()}/${bruno}`)
-        .send({ nome: 'Ana Souza', siape: '2222222', email: '', cargaMaxima: 16, ativo: true })
-        .expect(409)
     })
   })
 
-  describe('cadastro de disciplina', () => {
-    const url = () => `${base}/disciplinas`
-
-    it('cadastra com sigla gerada pelo nome ou informada', async () => {
-      const gerada = (
+  describe('sem cadastro manual', () => {
+    it('não cria professor, turma, sala nem diário', async () => {
+      for (const entidade of ['professores', 'turmas', 'salas', 'diarios']) {
+        await agente.post(`${base}/${entidade}`).send({ nome: 'X' }).expect(404)
+      }
+      const horario = (
         await agente
-          .post(url())
-          .send({ nome: 'Banco de Dados II', tipoAmbiente: 'Laboratório de Informática' })
+          .post(`/api/periodos/${periodo.periodoId}/versoes`)
+          .send({ nome: 'A' })
           .expect(201)
-      ).body.registro
-      expect(gerada).toMatchObject({
+      ).body
+      await agente
+        .post(`/api/periodos/${periodo.periodoId}/versoes/${horario.id}/diarios`)
+        .send({})
+        .expect(404)
+    })
+  })
+
+  describe('disciplina do diário', () => {
+    it('corrige nome, sigla e ambiente; sigla vazia é gerada e não repete na turma', async () => {
+      const url = `${base}/diarios/${await diarioId('INF1M', 'MAT1')}`
+      const prof = await id('professor', { siape: '1111111' })
+      const corpo = { professores: [prof], aulasSemanais: 4, tamanhoBloco: 2 }
+
+      // Sem os campos da disciplina, ficam como estão.
+      const igual = (await agente.put(url).send(corpo).expect(200)).body
+      expect(igual.registro).toMatchObject({ disciplina: 'Matemática I', sigla: 'MAT1' })
+
+      const nova = (
+        await agente
+          .put(url)
+          .send({
+            ...corpo,
+            disciplina: 'Banco de Dados II',
+            sigla: '',
+            tipoAmbiente: 'Laboratório',
+          })
+          .expect(200)
+      ).body
+      expect(nova.registro).toMatchObject({
+        disciplina: 'Banco de Dados II',
         sigla: 'BDII',
-        nome: 'Banco de Dados II',
-        tipoAmbiente: 'laboratorio de informatica',
-        atribuicoes: 0,
+        tipoAmbiente: 'laboratorio',
       })
-      // Sigla gerada que já existe ganha um número.
-      const outra = (await agente.post(url()).send({ nome: 'Bases de Dados II' }).expect(201)).body
-      expect(outra.registro.sigla).toBe('BDII2')
-      const informada = (
-        await agente.post(url()).send({ sigla: 'ED', nome: 'Estruturas de Dados' }).expect(201)
-      ).body.registro
-      expect(informada).toMatchObject({ sigla: 'ED', tipoAmbiente: 'sala' })
-    })
+      expect(nova.alterados).toEqual(
+        expect.arrayContaining(['disciplina', 'sigla', 'tipoAmbiente'])
+      )
 
-    it('recusa sigla ou nome repetidos', async () => {
-      const sigla = await agente.post(url()).send({ sigla: 'mat1', nome: 'Outra' }).expect(409)
-      expect(sigla.body.detalhes).toEqual([
-        { campo: 'sigla', mensagem: 'Já existe disciplina com esta sigla' },
+      // PROG1 já é sigla de outro diário da INF1M.
+      const repetida = await agente
+        .put(url)
+        .send({ ...corpo, sigla: 'prog1' })
+        .expect(409)
+      expect(repetida.body.detalhes).toEqual([
+        { campo: 'sigla', mensagem: 'A turma já tem um diário com esta sigla' },
       ])
-      const nome = await agente.post(url()).send({ nome: 'MATEMATICA I' }).expect(409)
-      expect(nome.body.detalhes).toEqual([
-        { campo: 'nome', mensagem: 'Já existe disciplina com este nome' },
-      ])
-      await agente.post(url()).send({ nome: '' }).expect(400)
+      // Na INF1V a MAT1 continua.
+      expect(await diarioId('INF1V', 'MAT1')).toBeTruthy()
     })
   })
 
-  describe('cadastro de sala', () => {
-    const url = () => `${base}/salas`
-
-    it('cadastra sala ativa, com tipo normalizado, e ela aparece na lista', async () => {
-      const { body } = await agente
-        .post(url())
-        .send({ nome: 'Lab. Redes', tipo: 'Laboratório de Informática', capacidade: 30 })
-        .expect(201)
-      expect(body.registro).toMatchObject({
-        nome: 'Lab. Redes',
-        tipo: 'laboratorio de informatica',
-        capacidade: 30,
-        ativa: true,
-      })
-      const inativa = (
-        await agente
-          .post(url())
-          .send({ nome: 'Auditório', tipo: '', capacidade: 120, ativa: false })
-          .expect(201)
-      ).body.registro
-      expect(inativa).toMatchObject({ tipo: 'sala', ativa: false })
-      const lista = (await agente.get(url())).body
-      expect(lista.map((s) => s.nome)).toEqual([
-        'Auditório',
-        'Lab. Informática',
-        'Lab. Redes',
-        'Sala 1',
-      ])
-    })
-
-    it('recusa nome repetido (sem diferenciar acento e maiúscula) e dados inválidos', async () => {
+  describe('sala', () => {
+    it('recusa renomear para o nome de outra (sem diferenciar acento e maiúscula)', async () => {
+      const sala1 = await id('sala', { nome: 'Sala 1' })
       const repetida = await agente
-        .post(url())
-        .send({ nome: 'lab. informatica', tipo: 'sala', capacidade: 20 })
+        .put(`${base}/salas/${sala1}`)
+        .send({ nome: 'LAB. INFORMÁTICA', tipo: 'sala', capacidade: 40, ativa: true })
         .expect(409)
       expect(repetida.body.detalhes).toEqual([
         { campo: 'nome', mensagem: 'Já existe sala com este nome' },
       ])
-      await agente.post(url()).send({ nome: '', tipo: 'sala', capacidade: 20 }).expect(400)
-      await agente.post(url()).send({ nome: 'Sala 9', tipo: 'sala', capacidade: 0 }).expect(400)
-      // Renomear para o nome de outra também é recusado.
-      const sala1 = await id('sala', { nome: 'Sala 1' })
       await agente
-        .put(`${url()}/${sala1}`)
-        .send({ nome: 'LAB. INFORMÁTICA', tipo: 'sala', capacidade: 40, ativa: true })
-        .expect(409)
-    })
-  })
-
-  describe('cadastro de turma', () => {
-    it('cadastra turma no semestre, com curso novo, e recusa código repetido', async () => {
-      const corpo = {
-        codigo: '4 TDS',
-        curso: 'Téc. Desenv. Sistemas',
-        nivel: 'integrado',
-        turnos: [periodo.turnos.Vespertino],
-        numeroAlunos: 32,
-      }
-      const { body } = await agente.post(`${base}/turmas`).send(corpo).expect(201)
-      expect(body.registro).toMatchObject({
-        codigo: '4 TDS',
-        curso: 'Téc. Desenv. Sistemas',
-        turnos: [periodo.turnos.Vespertino],
-        turnosDefinidos: true,
-        aulasSemanais: 0,
-        temposDisponiveis: 10,
-      })
-      const repetida = await agente.post(`${base}/turmas`).send(corpo).expect(409)
-      expect(repetida.body.detalhes).toEqual([
-        { campo: 'codigo', mensagem: 'Já existe turma com este código no período' },
-      ])
-      // Outro semestre pode ter uma turma com o mesmo código.
-      const outro = await criarPeriodo('2027.2')
-      await agente
-        .post(`/api/periodos/${outro.periodoId}/dados/turmas`)
-        .send({ ...corpo, turnos: [outro.turnos.Vespertino] })
-        .expect(201)
-      await agente
-        .post(`${base}/turmas`)
-        .send({ ...corpo, codigo: 'Y', turnos: [] })
-        .expect(400)
-      await agente
-        .post(`${base}/turmas`)
-        .send({ ...corpo, codigo: 'Z', turnos: [outro.turnos.Matutino] })
+        .put(`${base}/salas/${sala1}`)
+        .send({ nome: 'Sala 1', tipo: 'sala', capacidade: 0, ativa: true })
         .expect(400)
     })
   })
 
   describe('exclusão', () => {
-    it('protege professor com atribuições e libera depois que ele sai delas', async () => {
+    it('protege professor com diários e libera depois que ele sai deles', async () => {
       const bruno = await id('professor', { siape: '2222222' })
       const recusa = await agente.delete(`${base}/professores/${bruno}`).expect(409)
-      expect(recusa.body.erro).toMatch(/está em 1 atribuição/)
+      expect(recusa.body.erro).toMatch(/está em 1 diário/)
 
-      await agente.delete(`${base}/atribuicoes/${await atribuicaoId('INF1M', 'PROG1')}`).expect(204)
+      await agente.delete(`${base}/diarios/${await diarioId('INF1M', 'PROG1')}`).expect(204)
       await agente.delete(`${base}/professores/${bruno}`).expect(204)
       expect(await db('professor').where({ id: bruno }).first()).toBeUndefined()
     })
 
-    it('não exclui turma com aulas; a atribuição sai da oferta e fica nos horários', async () => {
-      const mat = await atribuicaoId('INF1M', 'MAT1')
+    it('não exclui turma com aulas; o diário sai da oferta e fica nos horários', async () => {
+      const mat = await diarioId('INF1M', 'MAT1')
       const aula = await alocar(mat, await id('sala', { nome: 'Sala 1' }))
       await agente.delete(`${base}/turmas/${await id('turma', { codigo: 'INF1M' })}`).expect(409)
-      await agente.delete(`${base}/atribuicoes/${mat}`).expect(204)
+      await agente.delete(`${base}/diarios/${mat}`).expect(204)
       expect(await db('aula').where({ id: aula }).first()).toBeTruthy()
     })
 
-    it('excluir turma sem aulas leva junto as atribuições dela', async () => {
+    it('excluir turma sem aulas leva junto os diários dela', async () => {
       await agente.delete(`${base}/turmas/${await id('turma', { codigo: 'INF1V' })}`).expect(204)
-      expect(await db('atribuicao').count({ n: '*' }).first()).toEqual({ n: 2 })
+      expect(await db('diario').count({ n: '*' }).first()).toEqual({ n: 2 })
     })
   })
 })

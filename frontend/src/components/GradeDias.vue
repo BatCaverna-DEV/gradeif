@@ -242,19 +242,19 @@ function choqueNaCelula(turma, dia, ordem) {
   const paralelas =
     !!grupo &&
     aulas.every((a) => a.grupoParalelo === grupo) &&
-    new Set(aulas.map((a) => a.atribuicaoId)).size === aulas.length
+    new Set(aulas.map((a) => a.diarioId)).size === aulas.length
   return !paralelas
 }
 
 // Professor com aula em mais de uma turma no mesmo tempo: o cartão ganha borda vermelha.
 const professoresPorHorario = computed(() => {
-  const mapa = new Map() // horarioId → Map(professorId → Set(atribuicaoId))
+  const mapa = new Map() // horarioId → Map(professorId → Set(diarioId))
   for (const a of props.aulas) {
     if (!mapa.has(a.horarioId)) mapa.set(a.horarioId, new Map())
     const doHorario = mapa.get(a.horarioId)
     for (const p of a.professores) {
       if (!doHorario.has(p.id)) doHorario.set(p.id, new Set())
-      doHorario.get(p.id).add(a.atribuicaoId)
+      doHorario.get(p.id).add(a.diarioId)
     }
   }
   return mapa

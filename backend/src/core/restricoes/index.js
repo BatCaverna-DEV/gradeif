@@ -3,7 +3,7 @@
 // Cada restrição é um objeto com a forma:
 //   {
 //     codigo: 'R1',
-//     escopo: 'professor' | 'turma' | 'sala' | 'atribuicao',
+//     escopo: 'professor' | 'turma' | 'sala' | 'diario',
 //     custo(grade, r, config) -> number        // custo sem peso de uma unidade do escopo
 //     violacoes(grade, r, config) -> Violacao[] // a mesma avaliação, descrita
 //   }
@@ -17,7 +17,7 @@ import { CATALOGO, obterRestricao } from './catalogo.js'
 import { RIGIDAS } from './rigidas.js'
 import { FLEXIVEIS } from './flexiveis.js'
 
-export const ESCOPOS = Object.freeze(['professor', 'turma', 'sala', 'atribuicao'])
+export const ESCOPOS = Object.freeze(['professor', 'turma', 'sala', 'diario'])
 
 const registro = new Map()
 

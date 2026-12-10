@@ -27,7 +27,7 @@ describe('restrições rígidas', () => {
     expect(avaliar([aula(1, 1, M, 1, 1), aula(2, 1, M, 1, 2)]).custo('R2')).toBe(1)
     // PROG-A no laboratório e PROG-B em sala, ao mesmo tempo: permitido.
     expect(avaliar([aula(3, 1, M, 1, 3), aula(4, 1, M, 1, 1)]).custo('R2')).toBe(0)
-    // Duas aulas da mesma atribuição paralela no mesmo horário: choque.
+    // Duas aulas da mesmo diário paralela no mesmo horário: choque.
     expect(avaliar([aula(3, 1, M, 1, 3), aula(3, 1, M, 1, 2)]).custo('R2')).toBe(1)
     // Grupo paralelo mais uma aula comum: choque de uma.
     const r = avaliar([aula(3, 1, M, 1, 3), aula(4, 1, M, 1, 1), aula(1, 1, M, 1, 2)])
@@ -40,12 +40,12 @@ describe('restrições rígidas', () => {
     expect(r.mensagens('R3')[0]).toBe('sala Sala 1 recebe 2 aulas em segunda, 1º tempo (Matutino)')
   })
 
-  it('R4: atribuição com aulas faltando ou sobrando', () => {
+  it('R4: diário com aulas faltando ou sobrando', () => {
     const falta = avaliar([aula(2, 1, M, 1)])
     expect(falta.mensagens('R4')).toContain('INF1M · POR: 1 de 2 aulas alocadas (falta 1 aula)')
     const sobra = avaliar([aula(2, 1, M, 1), aula(2, 2, M, 1), aula(2, 3, M, 1)])
     expect(sobra.mensagens('R4')).toContain('INF1M · POR: 3 de 2 aulas alocadas (sobra 1 aula)')
-    // Sem aula nenhuma, todas as atribuições faltam por inteiro: 4 + 2 + 2 + 2 + 4.
+    // Sem aula nenhuma, todas os diários faltam por inteiro: 4 + 2 + 2 + 2 + 4.
     expect(avaliar([]).custo('R4')).toBe(14)
   })
 
@@ -97,7 +97,7 @@ describe('restrições rígidas', () => {
 
   it('R8: aula fixada fora do lugar', () => {
     const fixada = {
-      aulasFixadas: [{ atribuicaoId: 2, horarioId: aula(2, 1, M, 1).horarioId, salaId: 1 }],
+      aulasFixadas: [{ diarioId: 2, horarioId: aula(2, 1, M, 1).horarioId, salaId: 1 }],
     }
     expect(avaliar([aula(2, 1, M, 1, 1)], fixada).custo('R8')).toBe(0)
     expect(avaliar([aula(2, 1, M, 1, 2)], fixada).custo('R8')).toBe(1)

@@ -1,9 +1,9 @@
 // Fase 4 — Editor manual de uma versão.
 //   GET    .../edicao                 aulas, avaliação e aulas que faltam alocar
-//   POST   .../edicao/simular         { aulaId } ou { atribuicaoId } → situação de cada horário
+//   POST   .../edicao/simular         { aulaId } ou { diarioId } → situação de cada horário
 //   POST   .../edicao/posicionar      { movimentos: [{ aulaId, horarioId, salaId, revisar? }] }
 //   POST   .../edicao/trocar          { aulaA, aulaB }
-//   POST   .../edicao/aulas           { atribuicaoId, horarioId, salaId, fixada?, revisar? }
+//   POST   .../edicao/aulas           { diarioId, horarioId, salaId, fixada?, revisar? }
 //   DELETE .../edicao/aulas/:aulaId
 //   PUT    .../edicao/aulas/:aulaId   { fixada?, revisar? }
 // Prefixo: /api/periodos/:periodoId/versoes/:versaoId
@@ -37,9 +37,9 @@ rotas.post(
   validar({
     params: Versao,
     body: z
-      .object({ aulaId: idCorpo.optional(), atribuicaoId: idCorpo.optional() })
-      .refine((b) => (b.aulaId == null) !== (b.atribuicaoId == null), {
-        message: 'Informe aulaId ou atribuicaoId',
+      .object({ aulaId: idCorpo.optional(), diarioId: idCorpo.optional() })
+      .refine((b) => (b.aulaId == null) !== (b.diarioId == null), {
+        message: 'Informe aulaId ou diarioId',
       }),
   }),
   async (req, res) => {
@@ -79,7 +79,7 @@ rotas.post(
   validar({
     params: Versao,
     body: Destino.extend({
-      atribuicaoId: idCorpo,
+      diarioId: idCorpo,
       fixada: z.boolean().optional(),
       revisar: z.boolean().optional(),
     }),

@@ -6,7 +6,7 @@
 // O solver roda num worker_thread, para não travar a API. O cancelamento grava 1
 // num SharedArrayBuffer que o solver consulta; com "salvar", a melhor solução até
 // ali é gravada, sem ele é descartada.
-// Cada geração preenche um horário existente (versao_grade), com as atribuições
+// Cada geração preenche um horário existente (versao_grade), com os diários
 // dele; as aulas fixadas do horário ficam onde estão e o resto é substituído.
 // O último job de cada período fica guardado até o próximo começar, para a tela
 // mostrar o resultado mesmo depois de recarregar. Reiniciar a API perde os jobs.

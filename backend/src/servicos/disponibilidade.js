@@ -137,7 +137,7 @@ export async function copiarDoPadrao(periodoId, tipo, recursoId, versaoId) {
   return definirDisponibilidade(periodoId, tipo, recursoId, padrao.itens, versaoId)
 }
 
-// Professores do período (com atribuição) e quantas marcações cada um tem no escopo.
+// Professores do período (com diário) e quantas marcações cada um tem no escopo.
 export async function resumoProfessores(periodoId, usuario, versaoId = null) {
   await exigirHorario(periodoId, versaoId)
   const contagem = (rigida) =>
@@ -149,8 +149,8 @@ export async function resumoProfessores(periodoId, usuario, versaoId = null) {
   const consulta = db('professor as p')
     .whereIn(
       'p.id',
-      db('atribuicao_professor as ap')
-        .join('atribuicao as a', 'a.id', 'ap.atribuicao_id')
+      db('diario_professor as ap')
+        .join('diario as a', 'a.id', 'ap.diario_id')
         .where('a.periodo_id', periodoId)
         .modify(doEscopo(versaoId, 'a.versao_id'))
         .select('ap.professor_id')

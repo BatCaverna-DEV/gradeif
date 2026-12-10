@@ -1,11 +1,11 @@
-// F1-21 — Consulta e correção pontual dos cadastros de um período.
+// F1-21 — Consulta e correção pontual dos cadastros de um período. Não há
+// cadastro manual: os registros virão da sincronização com o Batcaverna.
 //   GET    /api/periodos/:periodoId/dados/:entidade
-//   POST   /api/periodos/:periodoId/dados/:entidade          (professores, disciplinas e turmas)
 //   PUT    /api/periodos/:periodoId/dados/:entidade/:id
 //   DELETE /api/periodos/:periodoId/dados/:entidade/:id
-// entidade: professores, turmas, disciplinas, atribuicoes ou salas.
-// Professores, disciplinas e salas são compartilhados entre períodos; o período
-// serve para os indicadores (carga atribuída, número de atribuições).
+// entidade: professores, turmas, diarios (diários) ou salas.
+// Professores e salas são compartilhados entre períodos; o período
+// serve para os indicadores (carga atribuída, número de diários).
 import { Router } from 'express'
 import { z } from 'zod'
 import { validar } from '../middlewares/validar.js'
@@ -23,10 +23,6 @@ const Registro = Lista.extend({ id: z.coerce.number().int().positive() })
 
 rotas.get('/:entidade', validar({ params: Lista }), async (req, res) => {
   res.json(await servico.listar(req.params.entidade, req.params.periodoId))
-})
-
-rotas.post('/:entidade', validar({ params: Lista }), async (req, res) => {
-  res.status(201).json(await servico.criar(req.params.entidade, req.params.periodoId, req.body))
 })
 
 rotas.put('/:entidade/:id', validar({ params: Registro }), async (req, res) => {

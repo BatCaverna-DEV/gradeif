@@ -5,7 +5,7 @@
       <p class="text-body-secondary mb-0">
         {{
           periodo
-            ? `Período ${periodo.nome} · ${formatarData(periodo.dataInicio)} a ${formatarData(periodo.dataFim)}`
+            ? `Período ${periodo.descricao} · ${formatarData(periodo.inicio)} a ${formatarData(periodo.fim)}`
             : 'Selecione um período letivo'
         }}
       </p>
@@ -54,9 +54,6 @@
                   </span>
                 </li>
               </ul>
-              <p v-if="painel.dados.ultimaImportacao" class="small text-body-secondary mt-3 mb-0">
-                Última importação em {{ formatarDataHora(painel.dados.ultimaImportacao) }}.
-              </p>
             </BCard>
           </BCol>
           <BCol cols="12" lg="5">
@@ -152,7 +149,7 @@ import { BAlert, BBadge, BCard, BCol, BRow, BSpinner } from 'bootstrap-vue-next'
 import { http, mensagemDeErro } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { usePeriodoStore } from '@/stores/periodo'
-import { formatarData, formatarDataHora, formatarNumero } from '@/utils/formato'
+import { formatarData, formatarNumero } from '@/utils/formato'
 
 const periodoStore = usePeriodoStore()
 const auth = useAuthStore()
@@ -184,7 +181,7 @@ const numeros = computed(() => {
   return [
     { rotulo: 'turmas', valor: d.turmas, icone: 'people-fill', tom: 'verde' },
     { rotulo: 'professores', valor: d.professores, icone: 'person-workspace', tom: 'azul' },
-    { rotulo: 'atribuições', valor: d.atribuicoes, icone: 'journal-bookmark', tom: 'amarelo' },
+    { rotulo: 'diários', valor: d.diarios, icone: 'journal-bookmark', tom: 'amarelo' },
     { rotulo: 'aulas semanais', valor: d.aulasSemanais, icone: 'clock-history', tom: 'vermelho' },
     { rotulo: 'salas ativas', valor: d.salasAtivas, icone: 'door-open', tom: 'cinza' },
     { rotulo: 'tempos na semana', valor: d.horarios, icone: 'calendar-week', tom: 'verde' },
@@ -213,10 +210,10 @@ const etapas = computed(() => {
     },
     {
       numero: 2,
-      titulo: 'Importação',
-      descricao: 'Professores, turmas, disciplinas, atribuições e salas.',
-      pronta: saber(!!d?.atribuicoes),
-      rota: { name: 'importacao' },
+      titulo: 'Cadastros',
+      descricao: 'Professores, turmas, salas e diários.',
+      pronta: saber(!!d?.diarios),
+      rota: { name: 'dados' },
     },
     {
       numero: 3,

@@ -3,9 +3,9 @@
     <header class="mb-3">
       <h1 class="h3 mb-0">Geração</h1>
       <p class="text-body-secondary mb-0">
-        O solver monta a grade do horário escolhido, com as atribuições dele e as restrições do
-        período. As aulas fixadas do horário ficam onde estão; as demais são refeitas. Os outros
-        horários não mudam.
+        O solver monta a grade do horário escolhido, com os diários dele e as restrições do período.
+        As aulas fixadas do horário ficam onde estão; as demais são refeitas. Os outros horários não
+        mudam.
       </p>
     </header>
 
@@ -34,11 +34,10 @@
               />
               <template #description>
                 <span v-if="horarioEscolhido">
-                  {{ horarioEscolhido.totalAtribuicoes }} atribuições,
+                  {{ horarioEscolhido.totalDiarios }} diários,
                   {{ horarioEscolhido.aulasPrevistas ?? 0 }} aulas por semana.
-                  <RouterLink
-                    :to="{ name: 'horario-atribuicoes', params: { id: horarioEscolhido.id } }"
-                    >Ver ou ajustar as atribuições</RouterLink
+                  <RouterLink :to="{ name: 'horario-diarios', params: { id: horarioEscolhido.id } }"
+                    >Ver ou ajustar os diários</RouterLink
                   >
                 </span>
                 <span v-else>Escolha um horário ou crie um novo.</span>
@@ -217,7 +216,7 @@
                 {{ formatarNumero(job.resultado.iteracoes) }} movimentos em
                 {{ formatarDuracao(job.resultado.tempoMs) }}
                 <span v-if="job.resultado.naoAlocados">
-                  · {{ job.resultado.naoAlocados }} atribuição(ões) com aulas sem lugar</span
+                  · {{ job.resultado.naoAlocados }} diário(s) com aulas sem lugar</span
                 >
               </div>
               <RouterLink
@@ -418,7 +417,7 @@ async function iniciar() {
   }
 }
 
-// Cria um horário com as atribuições da oferta e já o escolhe para gerar.
+// Cria um horário com os diários da oferta e já o escolhe para gerar.
 async function criarHorario() {
   criando.value = true
   erro.value = ''

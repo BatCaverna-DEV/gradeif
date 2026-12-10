@@ -8,7 +8,7 @@ import { ArmazemDeSessoes } from '../src/db/sessoes.js'
 import { Gerenciador } from '../src/geracao/gerenciador.js'
 import { criarVersao } from '../src/servicos/versoes.js'
 import { GESTOR, criarGestor, criarPeriodo, limparBanco } from './ajuda/banco.js'
-import { importarTudo } from './ajuda/planilhas.js'
+import { criarCenario } from './ajuda/cenario.js'
 
 const banco = inject('bancoDisponivel')
 let gestorId // editor dos horários criados nos testes
@@ -45,7 +45,7 @@ describe.skipIf(!banco)('publicação e consulta (Fase 5)', () => {
   beforeEach(async () => {
     await limparBanco()
     ;({ periodoId } = await criarPeriodo())
-    await importarTudo(periodoId)
+    await criarCenario(periodoId)
     gestorId = await criarGestor('presidente')
     app = criarApp()
     gestor = request.agent(app)
@@ -97,7 +97,7 @@ describe.skipIf(!banco)('publicação e consulta (Fase 5)', () => {
       await gestor.post(`/api/periodos/${periodoId}/versoes/${v}/publicar`).send({ forcar: true })
 
       const periodos = (await anonimo.get('/api/publico/periodos').expect(200)).body
-      expect(periodos).toMatchObject([{ id: periodoId, nome: '2027.1', versao: 'Oficial' }])
+      expect(periodos).toMatchObject([{ id: periodoId, descricao: '2027.1', versao: 'Oficial' }])
       const { body } = await anonimo.get(`/api/publico/periodos/${periodoId}`).expect(200)
       expect(body.aulas).toHaveLength(12)
       expect(body.recursos.turma.map((t) => t.nome)).toEqual(['INF1M', 'INF1V'])

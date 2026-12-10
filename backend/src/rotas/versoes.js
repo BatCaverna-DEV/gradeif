@@ -37,7 +37,7 @@ rotas.get('/', validar({ params: Periodo }), async (req, res) => {
   res.json(await servico.listarVersoes(req.params.periodoId))
 })
 
-// Novo horário: com as atribuições da oferta, ou cópia de outro horário (copiarDe).
+// Novo horário: com os diários da oferta, ou cópia de outro horário (copiarDe).
 rotas.post(
   '/',
   validar({

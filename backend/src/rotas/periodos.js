@@ -1,33 +1,27 @@
-// F1-14 — CRUD de período letivo e configuração de turnos e tempos de aula.
+// F1-14 — Período letivo (importado do Batcaverna) e configuração de turnos e tempos de aula.
 import { Router } from 'express'
 import { z } from 'zod'
 import { validar } from '../middlewares/validar.js'
 import { exigirLogin, exigirPerfil, PERFIS } from '../middlewares/autenticacao.js'
 import * as servico from '../servicos/periodos.js'
+import { importarPeriodo, previaImportacao } from '../integracao/importacao.js'
+import { previaSincronia, sincronizar } from '../integracao/sincronia.js'
 import { montarProblema } from '../servicos/problema.js'
 import { painelDoPeriodo } from '../servicos/painel.js'
 
 const rotas = Router()
 
-const data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use o formato AAAA-MM-DD')
 const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use o formato HH:MM')
 
 const IdParams = z.object({ id: z.coerce.number().int().positive() })
 
-const PeriodoBase = z.object({
-  nome: z.string().trim().min(1).max(20),
-  dataInicio: data,
-  dataFim: data,
+// O período vem do Batcaverna; no GradeIF só muda a situação.
+const AtualizarPeriodo = z.object({
+  situacao: z.enum(['planejamento', 'publicado', 'encerrado']),
 })
 
-const CriarPeriodo = PeriodoBase.refine((p) => p.dataInicio <= p.dataFim, {
-  message: 'A data de início deve ser anterior à data de fim',
-  path: ['dataFim'],
-})
-
-const AtualizarPeriodo = PeriodoBase.partial().extend({
-  situacao: z.enum(['planejamento', 'publicado', 'encerrado']).optional(),
-})
+// Importação do calendário ativo do Batcaverna. Com mais de um ativo, escolhe-se o id.
+const Importacao = z.object({ calendarioId: z.string().trim().min(1).max(36).optional() })
 
 export const GradeHorariaSchema = z.object({
   dias: z
@@ -61,9 +55,23 @@ rotas.get('/:id', validar({ params: IdParams }), async (req, res) => {
   res.json(await servico.obterPeriodo(req.params.id))
 })
 
-rotas.post('/', exigirPerfil(PERFIS.GESTOR), validar({ body: CriarPeriodo }), async (req, res) => {
-  res.status(201).json(await servico.criarPeriodo(req.body))
-})
+rotas.post(
+  '/importacao/previa',
+  exigirPerfil(PERFIS.GESTOR),
+  validar({ body: Importacao }),
+  async (req, res) => {
+    res.json(await previaImportacao(req.body.calendarioId))
+  }
+)
+
+rotas.post(
+  '/importacao',
+  exigirPerfil(PERFIS.GESTOR),
+  validar({ body: Importacao }),
+  async (req, res) => {
+    res.status(201).json(await importarPeriodo(req.body.calendarioId))
+  }
+)
 
 rotas.put(
   '/:id',
@@ -81,6 +89,29 @@ rotas.delete(
   async (req, res) => {
     await servico.excluirPeriodo(req.params.id)
     res.status(204).end()
+  }
+)
+
+// Sincronização de um período importado: prévia e gravação. escolhidas: chaves das
+// mudanças opcionais (desativar/reativar professor, tirar diário da oferta) marcadas.
+rotas.post(
+  '/:id/sincronizacao/previa',
+  exigirPerfil(PERFIS.GESTOR),
+  validar({ params: IdParams }),
+  async (req, res) => {
+    res.json(await previaSincronia(req.params.id))
+  }
+)
+
+rotas.post(
+  '/:id/sincronizacao',
+  exigirPerfil(PERFIS.GESTOR),
+  validar({
+    params: IdParams,
+    body: z.object({ escolhidas: z.array(z.string().max(200)).max(5000).default([]) }),
+  }),
+  async (req, res) => {
+    res.json(await sincronizar(req.params.id, req.body.escolhidas))
   }
 )
 

@@ -1,9 +1,11 @@
 // F1-14 — Salvar de novo a grade horária preserva turnos e horários existentes.
 import { afterAll, beforeEach, describe, expect, inject, it } from 'vitest'
+import request from 'supertest'
+import { criarApp } from '../src/app.js'
 import { db, encerrarBanco } from '../src/db/knex.js'
 import { definirGradeHoraria, obterGradeHoraria } from '../src/servicos/periodos.js'
-import { criarPeriodo, limparBanco } from './ajuda/banco.js'
-import { importarTudo } from './ajuda/planilhas.js'
+import { GESTOR, criarGestor, criarPeriodo, limparBanco } from './ajuda/banco.js'
+import { criarCenario } from './ajuda/cenario.js'
 
 const banco = inject('bancoDisponivel')
 
@@ -45,10 +47,6 @@ describe.skipIf(!banco)('grade horária do período', () => {
     periodo = await criarPeriodo()
   })
 
-  afterAll(async () => {
-    await encerrarBanco()
-  })
-
   it('salvar de novo mantém os ids e só ajusta o que mudou', async () => {
     const antes = await obterGradeHoraria(periodo.periodoId)
     const [indisponivel] = antes.horarios
@@ -81,7 +79,7 @@ describe.skipIf(!banco)('grade horária do período', () => {
   })
 
   it('recusa remover ou renomear turno usado por turma', async () => {
-    await importarTudo(periodo.periodoId) // INF1V usa o Vespertino
+    await criarCenario(periodo.periodoId) // INF1V usa o Vespertino
     const grade = copia()
     grade.turnos = grade.turnos.filter((t) => t.nome !== 'Vespertino')
     await expect(definirGradeHoraria(periodo.periodoId, grade)).rejects.toMatchObject({
@@ -151,4 +149,45 @@ describe.skipIf(!banco)('grade horária do período', () => {
       status: 400,
     })
   })
+})
+
+describe.skipIf(!banco)('período letivo', () => {
+  let gestor
+
+  beforeEach(async () => {
+    await limparBanco()
+    await criarGestor()
+    gestor = request.agent(criarApp())
+    await gestor.post('/api/auth/login').send(GESTOR).expect(200)
+  })
+
+  it('não cria período à mão: ele vem do Batcaverna', async () => {
+    await gestor
+      .post('/api/periodos')
+      .send({
+        descricao: '2027.2',
+        ano: 2027,
+        semestre: 2,
+        inicio: '2027-08-02',
+        fim: '2027-12-17',
+      })
+      .expect(404)
+  })
+
+  it('só muda a situação; os outros campos são do Batcaverna', async () => {
+    const { periodoId } = await criarPeriodo('2027.1')
+    const editado = (
+      await gestor.put(`/api/periodos/${periodoId}`).send({ situacao: 'publicado' }).expect(200)
+    ).body
+    expect(editado).toMatchObject({
+      descricao: '2027.1',
+      situacao: 'publicado',
+      batcavernaId: null,
+    })
+    await gestor.put(`/api/periodos/${periodoId}`).send({ descricao: 'Outro' }).expect(400)
+  })
+})
+
+afterAll(async () => {
+  if (banco) await encerrarBanco()
 })

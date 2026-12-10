@@ -4,7 +4,7 @@ import request from 'supertest'
 import { criarApp } from '../src/app.js'
 import { db, encerrarBanco } from '../src/db/knex.js'
 import { GESTOR, criarGestor, criarPeriodo, limparBanco } from './ajuda/banco.js'
-import { importarTudo } from './ajuda/planilhas.js'
+import { criarCenario } from './ajuda/cenario.js'
 import { criarVersao } from '../src/servicos/versoes.js'
 
 const banco = inject('bancoDisponivel')
@@ -21,24 +21,23 @@ describe.skipIf(!banco)('editor manual (API)', () => {
   beforeEach(async () => {
     await limparBanco()
     const { periodoId } = await criarPeriodo()
-    await importarTudo(periodoId)
+    await criarCenario(periodoId)
     const gestorId = await criarGestor()
     agente = request.agent(criarApp())
     await agente.post('/api/auth/login').send(GESTOR).expect(200)
 
-    // Horário com cópia das atribuições da oferta; as aulas usam as cópias.
+    // Horário com cópia dos diários da oferta; as aulas usam as cópias.
     const { id: versaoId } = await criarVersao(periodoId, { nome: 'Manual' }, gestorId)
-    const atribuicoes = await db('atribuicao as a')
+    const diarios = await db('diario as a')
       .join('turma as t', 't.id', 'a.turma_id')
-      .join('disciplina as d', 'd.id', 'a.disciplina_id')
       .where('a.versao_id', versaoId)
-      .select('a.id', db.raw("CONCAT(t.codigo, ' ', d.sigla) as nome"))
-    const atr = Object.fromEntries(atribuicoes.map((a) => [a.nome, a.id]))
+      .select('a.id', db.raw("CONCAT(t.codigo, ' ', a.sigla) as nome"))
+    const diario = Object.fromEntries(diarios.map((a) => [a.nome, a.id]))
     const horarios = await db('horario as h')
       .join('turno as t', 't.id', 'h.turno_id')
       .select('h.id', 'h.dia_semana as dia', 'h.ordem', 't.nome as turno')
     const salas = Object.fromEntries((await db('sala')).map((s) => [s.nome, s.id]))
-    ids = { atr, horarios, salas }
+    ids = { diario, horarios, salas }
 
     // INF1M: MAT1 geminada na segunda, PROG1 geminada na terça; INF1V: MAT1 segunda à tarde.
     const aulas = [
@@ -52,7 +51,7 @@ describe.skipIf(!banco)('editor manual (API)', () => {
     for (const [a, dia, turno, ordem, sala] of aulas) {
       const [id] = await db('aula').insert({
         versao_id: versaoId,
-        atribuicao_id: atr[a],
+        diario_id: diario[a],
         horario_id: horario(dia, turno, ordem),
         sala_id: salas[sala],
       })
@@ -101,10 +100,10 @@ describe.skipIf(!banco)('editor manual (API)', () => {
     expect(quarta.salaId).toBe(ids.salas['Sala 1'])
   })
 
-  it('simula uma aula nova de atribuição com aulas faltando', async () => {
+  it('simula uma aula nova de diário com aulas faltando', async () => {
     const { body } = await agente
       .post(`${base}/simular`)
-      .send({ atribuicaoId: ids.atr['INF1V MAT1'] })
+      .send({ diarioId: ids.diario['INF1V MAT1'] })
       .expect(200)
     const celula = (dia, turno, ordem) =>
       body.celulas.find((c) => c.horarioId === horario(dia, turno, ordem))
@@ -135,7 +134,7 @@ describe.skipIf(!banco)('editor manual (API)', () => {
       .onConflict(['periodo_id', 'codigo'])
       .merge(['ativa'])
     expect(await simular({ aulaId: ids.aulas[0] })).toBeNull()
-    expect(await simular({ atribuicaoId: ids.atr['INF1V MAT1'] })).toBeNull()
+    expect(await simular({ diarioId: ids.diario['INF1V MAT1'] })).toBeNull()
     expect(await simular({ aulaId: ids.aulas[2] })).toBe(ids.salas['Lab. Informática'])
   })
 
@@ -209,7 +208,7 @@ describe.skipIf(!banco)('editor manual (API)', () => {
     const criada = await agente
       .post(`${base}/aulas`)
       .send({
-        atribuicaoId: ids.atr['INF1V MAT1'],
+        diarioId: ids.diario['INF1V MAT1'],
         horarioId: horario(3, 'Vespertino', 1),
         salaId: ids.salas['Sala 1'],
       })
@@ -220,7 +219,7 @@ describe.skipIf(!banco)('editor manual (API)', () => {
     const removida = await agente.delete(`${base}/aulas/${criada.body.criada}`).expect(200)
     expect(removida.body.removidas).toEqual([criada.body.criada])
     expect(removida.body.removida).toMatchObject({
-      atribuicaoId: ids.atr['INF1V MAT1'],
+      diarioId: ids.diario['INF1V MAT1'],
       fixada: false,
     })
 

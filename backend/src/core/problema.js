@@ -42,10 +42,10 @@ export const SalaSchema = z.object({
   capacidade: z.number().int().min(0).default(40),
 })
 
-export const AtribuicaoSchema = z.object({
+export const DiarioSchema = z.object({
   id,
   turmaId: id,
-  disciplinaId: id,
+  sigla: z.string().optional(),
   // Só para mensagens (ex.: "INF1V · MAT1").
   rotulo: z.string().optional(),
   tipoAmbiente: z.string().default('sala'),
@@ -71,7 +71,7 @@ export const RestricaoConfigSchema = z.object({
 
 export const AulaSchema = z.object({
   id: id.optional(),
-  atribuicaoId: id,
+  diarioId: id,
   horarioId: id,
   salaId: id.nullable().default(null),
   fixada: z.boolean().default(false),
@@ -84,7 +84,7 @@ export const ProblemaSchema = z.object({
   turmas: z.array(TurmaSchema).min(1),
   professores: z.array(ProfessorSchema).min(1),
   salas: z.array(SalaSchema),
-  atribuicoes: z.array(AtribuicaoSchema).min(1),
+  diarios: z.array(DiarioSchema).min(1),
   indisponibilidades: z.array(IndisponibilidadeSchema).default([]),
   restricoes: z.array(RestricaoConfigSchema).default([]),
   aulasFixadas: z.array(AulaSchema).default([]),
@@ -115,7 +115,7 @@ export const SolucaoSchema = z.object({
   aulas: z.array(AulaSchema),
   naoAlocados: z.array(
     z.object({
-      atribuicaoId: id,
+      diarioId: id,
       aulasFaltantes: z.number().int().min(1),
       motivos: z.array(z.string()),
     })

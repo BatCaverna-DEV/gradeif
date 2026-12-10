@@ -16,12 +16,12 @@ const recurso = (inst, tipo, r) => ({ tipo, id: inst.idRecurso(tipo, r) })
 
 // ======================= Da turma e da disciplina =======================
 
-// F1: em cada dia, as aulas da atribuição formam sequências de tempos seguidos.
+// F1: em cada dia, as aulas do diário formam sequências de tempos seguidos.
 // Uma sequência de tamanho L comporta L div b blocos e deixa L mod b aulas soltas.
 // Só a sobra natural (aulas mod b) pode ficar solta; o resto é custo.
 function sequencias(g, a) {
   const { prox } = g.inst
-  const hs = horariosDistintos(g, g.porAtribuicao[a])
+  const hs = horariosDistintos(g, g.porDiario[a])
   const seqs = []
   let atual = []
   for (const h of hs) {
@@ -36,8 +36,8 @@ function sequencias(g, a) {
 }
 
 function avaliarF1(g, a) {
-  const b = g.inst.atrBloco[a]
-  if (b <= 1 || !g.porAtribuicao[a].length) return { custo: 0, soltas: [] }
+  const b = g.inst.diarioBloco[a]
+  if (b <= 1 || !g.porDiario[a].length) return { custo: 0, soltas: [] }
   let sobras = 0
   const soltas = []
   for (const seq of sequencias(g, a)) {
@@ -46,26 +46,26 @@ function avaliarF1(g, a) {
       soltas.push(...seq)
     }
   }
-  const custo = Math.max(0, sobras - (g.porAtribuicao[a].length % b))
+  const custo = Math.max(0, sobras - (g.porDiario[a].length % b))
   return { custo, soltas }
 }
 
 export const F1 = {
   codigo: 'F1',
-  escopo: 'atribuicao',
+  escopo: 'diario',
   custo: (g, a) => avaliarF1(g, a).custo,
   violacoes(g, a) {
     const { inst } = g
     const { custo, soltas } = avaliarF1(g, a)
     if (!custo) return []
-    const aulas = g.porAtribuicao[a].filter((i) => soltas.includes(g.hor[i]))
+    const aulas = g.porDiario[a].filter((i) => soltas.includes(g.hor[i]))
     return [
       criarViolacao({
         codigo: 'F1',
         custo,
         aulas,
-        recurso: recurso(inst, 'atribuicao', a),
-        mensagem: `${inst.rotuloAtribuicao(a)}: aulas geminadas (blocos de ${inst.atrBloco[a]}) separadas em ${soltas.map((h) => inst.rotuloHorario(h)).join('; ')}`,
+        recurso: recurso(inst, 'diario', a),
+        mensagem: `${inst.rotuloDiario(a)}: aulas geminadas (blocos de ${inst.diarioBloco[a]}) separadas em ${soltas.map((h) => inst.rotuloHorario(h)).join('; ')}`,
       }),
     ]
   },
@@ -107,21 +107,21 @@ function excessoPorDia(inst, hs, maximo, fn) {
 
 export const F4 = {
   codigo: 'F4',
-  escopo: 'atribuicao',
+  escopo: 'diario',
   custo: (g, a, cfg) =>
-    excessoPorDia(g.inst, horariosDistintos(g, g.porAtribuicao[a]), cfg.parametros.maximoPorDia),
+    excessoPorDia(g.inst, horariosDistintos(g, g.porDiario[a]), cfg.parametros.maximoPorDia),
   violacoes(g, a, cfg) {
     const { inst } = g
     const maximo = cfg.parametros.maximoPorDia
     const lista = []
-    excessoPorDia(inst, horariosDistintos(g, g.porAtribuicao[a]), maximo, (d, n) =>
+    excessoPorDia(inst, horariosDistintos(g, g.porDiario[a]), maximo, (d, n) =>
       lista.push(
         criarViolacao({
           codigo: 'F4',
           custo: n - maximo,
-          aulas: aulasNoDia(g, g.porAtribuicao[a], d),
-          recurso: recurso(inst, 'atribuicao', a),
-          mensagem: `${inst.rotuloAtribuicao(a)}: ${n} aulas na ${inst.rotuloDia(d)} (limite de ${maximo})`,
+          aulas: aulasNoDia(g, g.porDiario[a], d),
+          recurso: recurso(inst, 'diario', a),
+          mensagem: `${inst.rotuloDiario(a)}: ${n} aulas na ${inst.rotuloDia(d)} (limite de ${maximo})`,
         })
       )
     )
@@ -132,10 +132,10 @@ export const F4 = {
 // F8: o ideal é um bloco por dia, até o número de dias da semana.
 function avaliarF8(g, a) {
   const { inst } = g
-  const n = g.porAtribuicao[a].length
+  const n = g.porDiario[a].length
   if (!n) return { custo: 0, dias: 0, ideal: 0 }
-  const ideal = Math.min(Math.ceil(n / inst.atrBloco[a]), inst.dias.length)
-  const porDia = contarPorDia(inst, horariosDistintos(g, g.porAtribuicao[a]))
+  const ideal = Math.min(Math.ceil(n / inst.diarioBloco[a]), inst.dias.length)
+  const porDia = contarPorDia(inst, horariosDistintos(g, g.porDiario[a]))
   let dias = 0
   for (let d = 1; d <= 7; d++) if (porDia[d]) dias++
   return { custo: Math.max(0, ideal - dias), dias, ideal }
@@ -143,7 +143,7 @@ function avaliarF8(g, a) {
 
 export const F8 = {
   codigo: 'F8',
-  escopo: 'atribuicao',
+  escopo: 'diario',
   custo: (g, a) => avaliarF8(g, a).custo,
   violacoes(g, a) {
     const { inst } = g
@@ -153,9 +153,9 @@ export const F8 = {
       criarViolacao({
         codigo: 'F8',
         custo,
-        aulas: [...g.porAtribuicao[a]],
-        recurso: recurso(inst, 'atribuicao', a),
-        mensagem: `${inst.rotuloAtribuicao(a)}: aulas em ${plural(dias, 'dia', 'dias')}, o ideal seria ${ideal}`,
+        aulas: [...g.porDiario[a]],
+        recurso: recurso(inst, 'diario', a),
+        mensagem: `${inst.rotuloDiario(a)}: aulas em ${plural(dias, 'dia', 'dias')}, o ideal seria ${ideal}`,
       }),
     ]
   },
@@ -167,7 +167,7 @@ export const F8 = {
 // porque a turma dividida ocupa duas salas por natureza.
 function trocasDeSala(g, t, fn) {
   const { inst } = g
-  const aulas = g.porTurma[t].filter((i) => g.sala[i] >= 0 && inst.atrGrupo[g.atr[i]] < 0)
+  const aulas = g.porTurma[t].filter((i) => g.sala[i] >= 0 && inst.diarioGrupo[g.diario[i]] < 0)
   aulas.sort((x, y) => g.hor[x] - g.hor[y])
   const hs = aulas.map((i) => g.hor[i])
   let total = 0
@@ -258,21 +258,21 @@ export const F3 = {
 function professoresIncomodados(g, i, a) {
   const { inst, H } = g
   const h = g.hor[i]
-  return inst.atrProfs[a].filter((p) => inst.indisp.professor[p * H + h] === PREFERE_EVITAR)
+  return inst.diarioProfs[a].filter((p) => inst.indisp.professor[p * H + h] === PREFERE_EVITAR)
 }
 
 export const F5 = {
   codigo: 'F5',
-  escopo: 'atribuicao',
+  escopo: 'diario',
   custo(g, a) {
     let c = 0
-    for (const i of g.porAtribuicao[a]) c += professoresIncomodados(g, i, a).length
+    for (const i of g.porDiario[a]) c += professoresIncomodados(g, i, a).length
     return c
   },
   violacoes(g, a) {
     const { inst } = g
     const lista = []
-    for (const i of g.porAtribuicao[a]) {
+    for (const i of g.porDiario[a]) {
       for (const p of professoresIncomodados(g, i, a))
         lista.push(
           criarViolacao({
@@ -280,7 +280,7 @@ export const F5 = {
             custo: 1,
             aulas: [i],
             recurso: recurso(inst, 'professor', p),
-            mensagem: `${inst.rotuloRecurso('professor', p)} prefere não dar aula em ${inst.rotuloHorario(g.hor[i])} (${inst.rotuloAtribuicao(a)})`,
+            mensagem: `${inst.rotuloRecurso('professor', p)} prefere não dar aula em ${inst.rotuloHorario(g.hor[i])} (${inst.rotuloDiario(a)})`,
           })
         )
     }

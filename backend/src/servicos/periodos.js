@@ -1,8 +1,7 @@
 // F1-14 — Período letivo e grade horária (turnos e tempos de aula).
 import { db } from '../db/knex.js'
-import { configuracaoInicial } from '../core/restricoes/catalogo.js'
 import { ErroConflito, ErroNaoEncontrado, ErroValidacao } from '../erros.js'
-import { chave } from '../importacao/texto.js'
+import { chave } from '../util/texto.js'
 
 const json = (v) => (typeof v === 'string' ? JSON.parse(v) : (v ?? null))
 
@@ -19,15 +18,23 @@ function horaCurta(valor) {
 export function paraPeriodo(linha) {
   return {
     id: linha.id,
-    nome: linha.nome,
-    dataInicio: dataIso(linha.data_inicio),
-    dataFim: dataIso(linha.data_fim),
+    descricao: linha.descricao,
+    ano: linha.ano,
+    semestre: linha.semestre,
+    inicio: dataIso(linha.inicio),
+    fim: dataIso(linha.fim),
     situacao: linha.situacao,
+    batcavernaId: linha.batcaverna_id ?? null,
+    sincronizadoEm: linha.sincronizado_em ?? null,
   }
 }
 
 export async function listarPeriodos() {
-  const linhas = await db('periodo_letivo').orderBy('nome', 'desc')
+  const linhas = await db('periodo_letivo').orderBy([
+    { column: 'ano', order: 'desc' },
+    { column: 'semestre', order: 'desc' },
+    { column: 'descricao', order: 'asc' },
+  ])
   return linhas.map(paraPeriodo)
 }
 
@@ -42,40 +49,11 @@ export async function obterPeriodo(id) {
   return { ...periodo, ...(await obterGradeHoraria(id)) }
 }
 
-export async function criarPeriodo({ nome, dataInicio, dataFim }) {
-  return db.transaction(async (trx) => {
-    const existente = await trx('periodo_letivo').where({ nome }).first()
-    if (existente) throw new ErroConflito(`Já existe o período ${nome}`)
-
-    const [id] = await trx('periodo_letivo').insert({
-      nome,
-      data_inicio: dataInicio,
-      data_fim: dataFim,
-    })
-
-    // Pesos iniciais das restrições (descrição, seção 4).
-    await trx('restricao_config').insert(
-      configuracaoInicial().map((r) => ({
-        periodo_id: id,
-        codigo: r.codigo,
-        ativa: r.ativa,
-        peso: r.peso,
-        parametros: r.parametros ? JSON.stringify(r.parametros) : null,
-      }))
-    )
-
-    return paraPeriodo(await buscarLinha(id, trx))
-  })
-}
-
-export async function atualizarPeriodo(id, dados) {
+// O período vem do Batcaverna (integracao/importacao.js): descrição, ano, semestre,
+// início e fim são de lá. Aqui só muda a situação (planejamento, publicado, encerrado).
+export async function atualizarPeriodo(id, { situacao }) {
   await buscarLinha(id)
-  const campos = {}
-  if (dados.nome !== undefined) campos.nome = dados.nome
-  if (dados.dataInicio !== undefined) campos.data_inicio = dados.dataInicio
-  if (dados.dataFim !== undefined) campos.data_fim = dados.dataFim
-  if (dados.situacao !== undefined) campos.situacao = dados.situacao
-  if (Object.keys(campos).length) await db('periodo_letivo').where({ id }).update(campos)
+  if (situacao) await db('periodo_letivo').where({ id }).update({ situacao })
   return paraPeriodo(await buscarLinha(id))
 }
 

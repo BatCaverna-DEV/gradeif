@@ -1,7 +1,7 @@
 // F2-04 e F2-05 — Restrições rígidas R1 a R8.
 //
 // Cada módulo avalia uma unidade do seu escopo (um professor, uma turma, uma sala
-// ou uma atribuição). O custo é contado em unidades sem peso: aulas em choque,
+// ou um diário). O custo é contado em unidades sem peso: aulas em choque,
 // aulas faltando, aulas fora do turno etc.
 
 import { INDISPONIVEL } from '../instancia.js'
@@ -85,14 +85,14 @@ export const R1 = {
 }
 
 // Turma: aulas paralelas do mesmo grupo contam como uma só ocupação, desde que
-// sejam de atribuições diferentes. Custo = ocupações - 1.
+// sejam de diários diferentes. Custo = ocupações - 1.
 function custoCelulaTurma(g, cel) {
   if (cel.length <= 1) return 0
-  const { atrGrupo } = g.inst
+  const { diarioGrupo } = g.inst
   let ocupacoes = 0
   for (let k = 0; k < cel.length; k++) {
-    const a = g.atr[cel[k]]
-    const grupo = atrGrupo[a]
+    const a = g.diario[cel[k]]
+    const grupo = diarioGrupo[a]
     if (grupo < 0) {
       ocupacoes++
       continue
@@ -100,9 +100,9 @@ function custoCelulaTurma(g, cel) {
     let repetida = false
     let grupoContado = false
     for (let j = 0; j < k; j++) {
-      const b = g.atr[cel[j]]
+      const b = g.diario[cel[j]]
       if (b === a) repetida = true
-      else if (atrGrupo[b] === grupo) grupoContado = true
+      else if (diarioGrupo[b] === grupo) grupoContado = true
     }
     if (repetida || !grupoContado) ocupacoes++
   }
@@ -122,14 +122,14 @@ function celulasDaTurma(g, t, fn) {
   }
   // Tempos cruzados: cada par de aulas conta, salvo partes diferentes do mesmo
   // grupo paralelo.
-  const { atrGrupo } = g.inst
+  const { diarioGrupo } = g.inst
   temposCruzados(g, g.porTurma[t], g.celTurma, t, (h, h2, a, b) => {
     let c = 0
     for (const i of a)
       for (const j of b) {
-        const x = g.atr[i]
-        const y = g.atr[j]
-        if (x === y || atrGrupo[x] < 0 || atrGrupo[x] !== atrGrupo[y]) c++
+        const x = g.diario[i]
+        const y = g.diario[j]
+        if (x === y || diarioGrupo[x] < 0 || diarioGrupo[x] !== diarioGrupo[y]) c++
       }
     if (c > 0) fn(h, [...a, ...b], c, h2)
   })
@@ -153,7 +153,7 @@ export const R2 = {
           custo: c,
           aulas: [...cel],
           recurso: recurso(inst, 'turma', t),
-          mensagem: `${inst.rotuloRecurso('turma', t)} tem aulas em choque em ${h2 == null ? inst.rotuloHorario(h) : `${comHora(inst, h)} e ${comHora(inst, h2)}`}: ${cel.map((i) => inst.rotuloAtribuicao(g.atr[i])).join(', ')}`,
+          mensagem: `${inst.rotuloRecurso('turma', t)} tem aulas em choque em ${h2 == null ? inst.rotuloHorario(h) : `${comHora(inst, h)} e ${comHora(inst, h2)}`}: ${cel.map((i) => inst.rotuloDiario(g.diario[i])).join(', ')}`,
         })
       )
     )
@@ -192,14 +192,14 @@ export const R3 = {
 
 export const R4 = {
   codigo: 'R4',
-  escopo: 'atribuicao',
+  escopo: 'diario',
   custo(g, a) {
-    return Math.abs(g.porAtribuicao[a].length - g.inst.atrAulas[a])
+    return Math.abs(g.porDiario[a].length - g.inst.diarioAulas[a])
   },
   violacoes(g, a) {
     const { inst } = g
-    const alocadas = g.porAtribuicao[a].length
-    const diferenca = alocadas - inst.atrAulas[a]
+    const alocadas = g.porDiario[a].length
+    const diferenca = alocadas - inst.diarioAulas[a]
     if (diferenca === 0) return []
     const texto =
       diferenca < 0
@@ -209,27 +209,27 @@ export const R4 = {
       criarViolacao({
         codigo: 'R4',
         custo: Math.abs(diferenca),
-        aulas: diferenca > 0 ? [...g.porAtribuicao[a]] : [],
-        recurso: recurso(inst, 'atribuicao', a),
-        mensagem: `${inst.rotuloAtribuicao(a)}: ${alocadas} de ${inst.atrAulas[a]} aulas alocadas (${texto})`,
+        aulas: diferenca > 0 ? [...g.porDiario[a]] : [],
+        recurso: recurso(inst, 'diario', a),
+        mensagem: `${inst.rotuloDiario(a)}: ${alocadas} de ${inst.diarioAulas[a]} aulas alocadas (${texto})`,
       }),
     ]
   },
 }
 
-// Restrições avaliadas aula por aula, agrupadas por atribuição.
+// Restrições avaliadas aula por aula, agrupadas por diário.
 function porAula(codigo, custoDaAula, mensagem) {
   return {
     codigo,
-    escopo: 'atribuicao',
+    escopo: 'diario',
     custo(g, a) {
       let c = 0
-      for (const i of g.porAtribuicao[a]) c += custoDaAula(g, i, a)
+      for (const i of g.porDiario[a]) c += custoDaAula(g, i, a)
       return c
     },
     violacoes(g, a) {
       const lista = []
-      for (const i of g.porAtribuicao[a]) {
+      for (const i of g.porDiario[a]) {
         const c = custoDaAula(g, i, a)
         if (c > 0)
           lista.push(
@@ -237,7 +237,7 @@ function porAula(codigo, custoDaAula, mensagem) {
               codigo,
               custo: c,
               aulas: [i],
-              recurso: recurso(g.inst, 'atribuicao', a),
+              recurso: recurso(g.inst, 'diario', a),
               mensagem: mensagem(g, i, a),
             })
           )
@@ -249,11 +249,11 @@ function porAula(codigo, custoDaAula, mensagem) {
 
 export const R5 = porAula(
   'R5',
-  (g, i, a) => (g.inst.turmaTurnos[g.inst.atrTurma[a]][g.inst.horTurno[g.hor[i]]] ? 0 : 1),
+  (g, i, a) => (g.inst.turmaTurnos[g.inst.diarioTurma[a]][g.inst.horTurno[g.hor[i]]] ? 0 : 1),
   (g, i, a) => {
     const { inst } = g
     const turno = inst.turnos[inst.horTurno[g.hor[i]]].nome
-    return `${inst.rotuloAtribuicao(a)} em ${inst.rotuloHorario(g.hor[i])}: o turno ${turno} não é permitido para a ${inst.rotuloRecurso('turma', inst.atrTurma[a])}`
+    return `${inst.rotuloDiario(a)} em ${inst.rotuloHorario(g.hor[i])}: o turno ${turno} não é permitido para a ${inst.rotuloRecurso('turma', inst.diarioTurma[a])}`
   }
 )
 
@@ -262,9 +262,9 @@ function indisponiveis(g, i, a) {
   const { inst, H } = g
   const h = g.hor[i]
   const quem = []
-  for (const p of inst.atrProfs[a])
+  for (const p of inst.diarioProfs[a])
     if (inst.indisp.professor[p * H + h] === INDISPONIVEL) quem.push(['professor', p])
-  const t = inst.atrTurma[a]
+  const t = inst.diarioTurma[a]
   if (inst.indisp.turma[t * H + h] === INDISPONIVEL) quem.push(['turma', t])
   const s = g.sala[i]
   if (s >= 0 && inst.indisp.sala[s * H + h] === INDISPONIVEL) quem.push(['sala', s])
@@ -277,7 +277,7 @@ export const R6 = porAula(
   (g, i, a) => {
     const { inst } = g
     const nomes = indisponiveis(g, i, a).map(([tipo, r]) => inst.rotuloRecurso(tipo, r))
-    return `${inst.rotuloAtribuicao(a)} em ${inst.rotuloHorario(g.hor[i])}: indisponível para ${nomes.join(', ')}`
+    return `${inst.rotuloDiario(a)} em ${inst.rotuloHorario(g.hor[i])}: indisponível para ${nomes.join(', ')}`
   }
 )
 
@@ -287,13 +287,13 @@ function problemasDeSala(g, i, a) {
   const s = g.sala[i]
   if (s < 0) return ['sem sala']
   const problemas = []
-  if (inst.salaTipo[s] !== inst.atrTipo[a])
+  if (inst.salaTipo[s] !== inst.diarioTipo[a])
     problemas.push(
-      `a sala é do tipo "${inst.salaTipo[s]}" e a disciplina exige "${inst.atrTipo[a]}"`
+      `a sala é do tipo "${inst.salaTipo[s]}" e a disciplina exige "${inst.diarioTipo[a]}"`
     )
-  if (inst.salaCapacidade[s] < inst.atrCapacidade[a])
+  if (inst.salaCapacidade[s] < inst.diarioCapacidade[a])
     problemas.push(
-      `a sala comporta ${inst.salaCapacidade[s]} e a turma precisa de ${inst.atrCapacidade[a]} lugares`
+      `a sala comporta ${inst.salaCapacidade[s]} e a turma precisa de ${inst.diarioCapacidade[a]} lugares`
     )
   return problemas
 }
@@ -305,22 +305,22 @@ export const R7 = porAula(
     const { inst } = g
     const s = g.sala[i]
     const onde = s >= 0 ? ` na ${inst.rotuloRecurso('sala', s)}` : ''
-    return `${inst.rotuloAtribuicao(a)} em ${inst.rotuloHorario(g.hor[i])}${onde}: ${problemasDeSala(g, i, a).join('; ')}`
+    return `${inst.rotuloDiario(a)} em ${inst.rotuloHorario(g.hor[i])}${onde}: ${problemasDeSala(g, i, a).join('; ')}`
   }
 )
 
-// Aulas fixadas da atribuição que não estão no horário e na sala definidos.
+// Aulas fixadas do diário que não estão no horário e na sala definidos.
 function fixadasDescumpridas(g, a) {
   const fixadas = g.inst.fixadasPorAtr[a]
   if (!fixadas.length) return []
   return fixadas.filter(
-    (f) => !g.porAtribuicao[a].some((i) => g.hor[i] === f.h && (f.s < 0 || g.sala[i] === f.s))
+    (f) => !g.porDiario[a].some((i) => g.hor[i] === f.h && (f.s < 0 || g.sala[i] === f.s))
   )
 }
 
 export const R8 = {
   codigo: 'R8',
-  escopo: 'atribuicao',
+  escopo: 'diario',
   custo: (g, a) => fixadasDescumpridas(g, a).length,
   violacoes(g, a) {
     const { inst } = g
@@ -329,8 +329,8 @@ export const R8 = {
         codigo: 'R8',
         custo: 1,
         aulas: [],
-        recurso: recurso(inst, 'atribuicao', a),
-        mensagem: `${inst.rotuloAtribuicao(a)}: a aula fixada em ${inst.rotuloHorario(f.h)}${f.s >= 0 ? ` na ${inst.rotuloRecurso('sala', f.s)}` : ''} saiu do lugar`,
+        recurso: recurso(inst, 'diario', a),
+        mensagem: `${inst.rotuloDiario(a)}: a aula fixada em ${inst.rotuloHorario(f.h)}${f.s >= 0 ? ` na ${inst.rotuloRecurso('sala', f.s)}` : ''} saiu do lugar`,
       })
     )
   },

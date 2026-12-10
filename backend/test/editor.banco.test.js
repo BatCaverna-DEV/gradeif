@@ -6,7 +6,7 @@ import request from 'supertest'
 import { criarApp } from '../src/app.js'
 import { db, encerrarBanco } from '../src/db/knex.js'
 import { GESTOR, criarGestor, criarPeriodo, limparBanco } from './ajuda/banco.js'
-import { importarTudo } from './ajuda/planilhas.js'
+import { criarCenario } from './ajuda/cenario.js'
 
 const banco = inject('bancoDisponivel')
 
@@ -35,7 +35,7 @@ describe.skipIf(!banco)('editor do horário', () => {
   beforeEach(async () => {
     await limparBanco()
     ;({ periodoId } = await criarPeriodo())
-    await importarTudo(periodoId)
+    await criarCenario(periodoId)
     idA = await criarGestor()
     idB = await criarUsuario({ nome: 'Outro Gestor', ...OUTRO })
     app = criarApp()
@@ -69,9 +69,9 @@ describe.skipIf(!banco)('editor do horário', () => {
     await b.get(`${v}/aulas`).expect(200)
     await b.get(`${v}/avaliacao`).expect(200)
     await b.get(`${v}/edicao`).expect(200)
-    await b.get(`${v}/atribuicoes`).expect(200)
-    const atribuicao = await db('atribuicao').where({ versao_id: h.id }).first('id')
-    await b.post(`${v}/edicao/simular`).send({ atribuicaoId: atribuicao.id }).expect(200)
+    await b.get(`${v}/diarios`).expect(200)
+    const diario = await db('diario').where({ versao_id: h.id }).first('id')
+    await b.post(`${v}/edicao/simular`).send({ diarioId: diario.id }).expect(200)
 
     // Escritas: 403 com o nome do editor.
     const negado = await b.put(v).send({ nome: 'Outro nome' }).expect(403)
@@ -80,11 +80,11 @@ describe.skipIf(!banco)('editor do horário', () => {
     await b.post(`${v}/publicar`).send({}).expect(403)
     await b.post(`${v}/despublicar`).expect(403)
     await b.delete(v).expect(403)
-    await b.put(`${v}/atribuicoes/${atribuicao.id}`).send({}).expect(403)
-    await b.delete(`${v}/atribuicoes/${atribuicao.id}`).expect(403)
+    await b.put(`${v}/diarios/${diario.id}`).send({}).expect(403)
+    await b.delete(`${v}/diarios/${diario.id}`).expect(403)
     await b
-      .post(`${v}/atribuicoes/excluir`)
-      .send({ ids: [atribuicao.id] })
+      .post(`${v}/diarios/excluir`)
+      .send({ ids: [diario.id] })
       .expect(403)
     await b.post(`${v}/edicao/posicionar`).send({ movimentos: [] }).expect(403)
     await b.post(`${v}/edicao/aulas`).send({}).expect(403)
@@ -198,8 +198,8 @@ describe.skipIf(!banco)('editor do horário', () => {
       await p.put(v).send({ nome: 'Pelo presidente' }).expect(200)
       const disp = `/api/periodos/${periodoId}/disponibilidade/professor/${(await db('professor').first('id')).id}`
       await p.put(`${disp}?versao=${h.id}`).send({ itens: [] }).expect(200)
-      const atribuicao = await db('atribuicao').where({ versao_id: h.id }).first('id')
-      const excluida = await p.delete(`${v}/atribuicoes/${atribuicao.id}`)
+      const diario = await db('diario').where({ versao_id: h.id }).first('id')
+      const excluida = await p.delete(`${v}/diarios/${diario.id}`)
       expect(excluida.status).toBeLessThan(300)
       expect((await p.get(v).expect(200)).body.editor.id).toBe(idA)
 

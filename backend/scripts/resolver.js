@@ -107,7 +107,7 @@ console.table(
 if (solucao.naoAlocados.length) {
   console.log('\nAulas sem lugar:')
   for (const n of solucao.naoAlocados) {
-    console.log(`  atribuição ${n.atribuicaoId}: faltam ${n.aulasFaltantes}`)
+    console.log(`  diário ${n.diarioId}: faltam ${n.aulasFaltantes}`)
     for (const m of n.motivos) console.log(`    - ${m}`)
   }
 }

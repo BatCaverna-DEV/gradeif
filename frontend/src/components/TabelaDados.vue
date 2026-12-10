@@ -71,7 +71,12 @@
           <BButton size="sm" variant="outline-secondary" @click="emit('editar', item)"
             >Corrigir</BButton
           >
-          <BButton size="sm" variant="outline-danger" @click="emit('excluir', item)"
+          <!-- Registros do Batcaverna não são excluídos aqui. -->
+          <BButton
+            v-if="!item.doBatcaverna"
+            size="sm"
+            variant="outline-danger"
+            @click="emit('excluir', item)"
             >Excluir</BButton
           >
         </div>
@@ -103,7 +108,7 @@ const props = defineProps({
   camposBusca: { type: Array, required: true },
   carregando: { type: Boolean, default: false },
   placeholder: { type: String, default: 'Buscar...' },
-  textoVazio: { type: String, default: 'Nenhum registro. Use a importação de planilhas.' },
+  textoVazio: { type: String, default: 'Nenhum registro.' },
   porPagina: { type: Number, default: 25 },
   // Sem as ações de corrigir e excluir (horário de outro editor, publicado...).
   somenteLeitura: { type: Boolean, default: false },

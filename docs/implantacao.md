@@ -56,15 +56,6 @@ GESTOR_SENHA=senha-provisoria
 
 A API recusa subir em produção com o `SESSION_SECRET` padrão.
 
-**Sincronização com o Batcaverna (opcional).** Para trazer os diários do Batcaverna como atribuições (botão "Sincronizar com o Batcaverna" em Importação), acrescente o endereço da API do Batcaverna e o token de serviço, o mesmo que vai em `INTEGRACAO_TOKEN` no `.env` do Batcaverna (ver `INTEGRACAO.md` no repositório dele):
-
-```ini
-BATCAVERNA_URL=http://localhost:3003
-BATCAVERNA_TOKEN=gere-com-openssl-rand-hex-32
-```
-
-A chamada parte do servidor do GradeIF, nunca do navegador, então o token não chega à interface. Antes de sincronizar, o gestor liga o período a um calendário do Batcaverna e cada turma de lá a uma turma do GradeIF (Importação → Vínculos; ver `docs/sincronia.md`). Sem as duas variáveis, o botão não aparece. A migração `20261208000015_vinculo_batcaverna` cria a tabela dos vínculos (`npm run migrate`).
-
 ```bash
 npm run migrate && npm run seed
 ```
@@ -116,7 +107,7 @@ sudo a2enmod proxy proxy_http headers ssl rewrite
     ProxyPass        / http://127.0.0.1:3333/
     ProxyPassReverse / http://127.0.0.1:3333/
 
-    # Planilhas e PDFs grandes
+    # Corpos grandes (PDFs, edições em lote)
     LimitRequestBody 10485760
 
     SSLEngine on

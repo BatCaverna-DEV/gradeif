@@ -1,39 +1,53 @@
-// Cliente da API de leitura do Batcaverna (/integracao/v1, ver INTEGRACAO.md lá).
-//   GET /integracao/v1/calendarios              → calendários
-//   GET /integracao/v1/calendarios/:id/oferta   → cursos, turmas e diários do calendário
+// Cliente da API de leitura do Batcaverna (/integracao/v1, ver INTEGRACAO.md lá):
+//   GET /calendarios?status=1        → calendários ativos
+//   GET /calendarios/:id/oferta      → cursos, turmas e diários do calendário
+//   GET /professores                 → todos os professores, de qualquer status
 // A chamada parte do servidor; o token nunca vai ao navegador.
 import { z } from 'zod'
 import { env } from '../config/env.js'
 import { ErroConflito, ErroHttp, ErroNaoEncontrado } from '../erros.js'
 
 const TEMPO_LIMITE = 15_000
+
+// Status no Batcaverna. Calendário, curso, turma e diário: 1 ativo, 0 inativo.
+// Professor: 1 ativo, 2 afastado, 3 inativo. Tipo do professor: 1 docente, 2 administrador.
 export const ATIVO = 1
+export const STATUS_PROFESSOR = Object.freeze({ ATIVO: 1, AFASTADO: 2, INATIVO: 3 })
+export const TIPO_PROFESSOR = Object.freeze({ DOCENTE: 1, ADMINISTRADOR: 2 })
 
 export const configurada = () => Boolean(env.BATCAVERNA_URL && env.BATCAVERNA_TOKEN)
 
-const Calendario = z
-  .object({
-    id: z.string(),
-    descricao: z.string().nullable(),
-    ano: z.number().nullable(),
-    semestre: z.number().nullable(),
-    inicio: z.string().nullable().optional(),
-    fim: z.string().nullable().optional(),
-    status: z.number().nullable(),
-  })
-  .passthrough()
+const data = z.string().nullable().optional()
+const numero = z.number().nullable().optional()
+
+const Calendario = z.object({
+  id: z.string(),
+  descricao: z.string().nullable(),
+  ano: numero,
+  semestre: numero,
+  inicio: data,
+  fim: data,
+  status: numero,
+  atualizadoEm: data,
+})
 
 const Oferta = z.object({
   calendario: Calendario,
   cursos: z.array(
-    z.object({ id: z.string(), descricao: z.string(), categoria: z.number().nullable() })
+    z.object({
+      id: z.string(),
+      descricao: z.string(),
+      categoria: numero,
+      status: numero,
+    })
   ),
   turmas: z.array(
     z.object({
       id: z.string(),
-      codigo: z.string(),
+      codigo: z.string().nullable(),
       descricao: z.string().nullable(),
-      status: z.number().nullable(),
+      turno: z.string().nullable().optional(),
+      status: numero,
       cursoId: z.string().nullable(),
     })
   ),
@@ -41,21 +55,33 @@ const Oferta = z.object({
     z.object({
       id: z.string(),
       descricao: z.string(),
-      aulasSemana: z.number().nullable(),
-      status: z.number().nullable(),
+      carga: numero,
+      aulasSemana: numero,
+      status: numero,
       turmaId: z.string().nullable(),
-      professor: z.object({ siape: z.string(), nome: z.string() }).nullable(),
+      professor: z
+        .object({ id: z.string(), siape: z.string().nullable(), nome: z.string() })
+        .nullable(),
     })
   ),
 })
 
+const Professor = z.object({
+  id: z.string(),
+  nome: z.string(),
+  siape: z.string().nullable(),
+  email: z.string().nullable(),
+  status: numero,
+  tipo: numero,
+})
+
 const erroDoBatcaverna = (mensagem) => new ErroHttp(502, mensagem)
 
-// GET num caminho da API de integração; devolve o JSON validado pelo esquema.
+// GET num caminho da API; devolve o JSON validado pelo esquema.
 async function obter(caminho, esquema, { aoNaoEncontrar } = {}) {
   if (!configurada()) {
     throw new ErroConflito(
-      'A sincronização com o Batcaverna não está configurada: defina BATCAVERNA_URL e BATCAVERNA_TOKEN no servidor'
+      'A ligação com o Batcaverna não está configurada: defina BATCAVERNA_URL e BATCAVERNA_TOKEN no servidor'
     )
   }
   const base = env.BATCAVERNA_URL.endsWith('/') ? env.BATCAVERNA_URL : `${env.BATCAVERNA_URL}/`
@@ -74,9 +100,14 @@ async function obter(caminho, esquema, { aoNaoEncontrar } = {}) {
   }
   const corpo = await resposta.json().catch(() => null)
   if (resposta.status === 404 && aoNaoEncontrar) throw new ErroNaoEncontrado(aoNaoEncontrar)
-  if (resposta.status === 401 || resposta.status === 503) {
+  if (resposta.status === 401) {
     throw erroDoBatcaverna(
       'O Batcaverna recusou o token de integração; confira BATCAVERNA_TOKEN aqui e INTEGRACAO_TOKEN lá'
+    )
+  }
+  if (resposta.status === 503) {
+    throw erroDoBatcaverna(
+      'A integração está desligada no Batcaverna; defina INTEGRACAO_TOKEN no servidor dele'
     )
   }
   if (!resposta.ok) {
@@ -89,40 +120,18 @@ async function obter(caminho, esquema, { aoNaoEncontrar } = {}) {
   return lido.data
 }
 
-export const listarCalendarios = () => obter('calendarios', z.array(Calendario))
-
-// Status do professor no Batcaverna: 1 ativo, 2 afastado, 3 inativo.
-export const STATUS_PROFESSOR = Object.freeze({ ATIVO: 1, AFASTADO: 2, INATIVO: 3 })
-
-const Professor = z
-  .object({
-    id: z.string(),
-    nome: z.string(),
-    siape: z.string().nullable(),
-    email: z.string().nullable(),
-    status: z.number().nullable(),
-    tipo: z.number().nullable().optional(),
-  })
-  .passthrough()
-
-export const listarProfessores = () => obter('professores', z.array(Professor))
+export const listarCalendariosAtivos = () =>
+  obter(`calendarios?status=${ATIVO}`, z.array(Calendario))
 
 export const buscarOferta = (calendarioId) =>
   obter(`calendarios/${encodeURIComponent(calendarioId)}/oferta`, Oferta, {
-    aoNaoEncontrar:
-      'O calendário vinculado não existe mais no Batcaverna; escolha o calendário de novo',
+    aoNaoEncontrar: 'O calendário não existe mais no Batcaverna',
   })
+
+export const listarProfessores = () => obter('professores', z.array(Professor))
 
 // Os textos vêm como estão no banco do Batcaverna: tira espaços sobrando.
 export const limpo = (texto) =>
   String(texto ?? '')
     .replace(/\s+/g, ' ')
     .trim()
-
-// "20261.1.TDS.CNT.1191.1N" → { serie: 1, turno: 'N' } (último trecho do código do
-// SUAP). Outros formatos ("ADS.REG.2026.1", "2026.2-BAD") não dizem série nem turno.
-export function lerCodigoDaTurma(codigo) {
-  const ultimo = limpo(codigo).split('.').pop()
-  const m = ultimo.match(/^(\d{1,2})\s*([MVN])$/i)
-  return m ? { serie: Number(m[1]), turno: m[2].toUpperCase() } : { serie: null, turno: null }
-}

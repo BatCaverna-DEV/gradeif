@@ -1,7 +1,7 @@
 <!--
   Horários do período (tabela versao_grade). Cada horário tem nome e as próprias
-  atribuições, copiadas da oferta (ou de outro horário) quando é criado. Depois de
-  configurar as atribuições, o horário é gerado pelo solver e ajustado no editor.
+  diários, copiados da oferta (ou de outro horário) quando é criado. Depois de
+  configurar os diários, o horário é gerado pelo solver e ajustado no editor.
   Cada horário tem um editor (quem o criou, ou a quem ele transferiu): só ele gera,
   edita, renomeia, publica e exclui; os outros gestores visualizam e duplicam.
 -->
@@ -11,8 +11,8 @@
       <div>
         <h1 class="h3 mb-0">Horários</h1>
         <p class="text-body-secondary mb-0">
-          Crie quantos horários quiser, cada um com as próprias atribuições: mudar professor, aulas
-          ou disciplinas num horário não afeta a oferta nem os outros.
+          Crie quantos horários quiser, cada um com os próprios diários: mudar professor, aulas ou
+          disciplinas num horário não afeta a oferta nem os outros.
         </p>
       </div>
       <div v-if="periodo" class="d-flex gap-2">
@@ -173,10 +173,10 @@
 
               <dl class="numeros">
                 <div>
-                  <dt>Atribuições</dt>
+                  <dt>Diários</dt>
                   <dd>
-                    <RouterLink :to="{ name: 'horario-atribuicoes', params: { id: item.id } }">{{
-                      item.totalAtribuicoes
+                    <RouterLink :to="{ name: 'horario-diarios', params: { id: item.id } }">{{
+                      item.totalDiarios
                     }}</RouterLink>
                   </dd>
                 </div>
@@ -229,9 +229,9 @@
                   acaoPrincipal(item).rotulo
                 }}</RouterLink>
                 <RouterLink
-                  :to="{ name: 'horario-atribuicoes', params: { id: item.id } }"
+                  :to="{ name: 'horario-diarios', params: { id: item.id } }"
                   class="btn btn-sm btn-outline-secondary"
-                  >Atribuições</RouterLink
+                  >Diários</RouterLink
                 >
                 <RouterLink
                   :to="{ name: 'disponibilidade', query: { horario: item.id } }"
@@ -279,8 +279,8 @@
           <template #description>
             {{
               novo.copiarDe
-                ? 'Copia as atribuições e as aulas do horário escolhido.'
-                : 'Começa sem aulas, com as atribuições da oferta do período. Ajuste as atribuições e depois gere.'
+                ? 'Copia os diários e as aulas do horário escolhido.'
+                : 'Começa sem aulas, com os diários da oferta do período. Ajuste os diários e depois gere.'
             }}
           </template>
         </BFormGroup>
@@ -340,9 +340,8 @@
       @ok="excluir"
     >
       Excluir <strong>{{ exclusao.item?.nome }}</strong
-      >, com as {{ exclusao.item?.totalAtribuicoes }} atribuições e as
-      {{ exclusao.item?.totalAulas }} aulas dele? Esta ação não pode ser desfeita. A oferta e os
-      outros horários não mudam.
+      >, com os {{ exclusao.item?.totalDiarios }} diários e as {{ exclusao.item?.totalAulas }} aulas
+      dele? Esta ação não pode ser desfeita. A oferta e os outros horários não mudam.
     </BModal>
   </div>
 </template>
@@ -392,7 +391,7 @@ const publicacao = reactive({
 })
 
 const opcoesOrigem = computed(() => [
-  { value: null, text: 'Oferta do período (atribuições importadas)' },
+  { value: null, text: 'Oferta do período' },
   ...versoes.value.map((v) => ({ value: v.id, text: `Cópia de ${v.nome}` })),
 ])
 
@@ -413,7 +412,7 @@ function situacao(item) {
       tom: 'neutro',
       icone: 'hourglass',
       rotulo: 'Ainda não gerado',
-      dica: 'Ajuste as atribuições e a disponibilidade, depois gere a grade.',
+      dica: 'Ajuste os diários e a disponibilidade, depois gere a grade.',
     }
   if (item.valida === null)
     return {
@@ -537,7 +536,7 @@ async function criar() {
     const criado = await http.post(base.value, corpo)
     versoes.value = [criado, ...versoes.value]
     novo.visivel = false
-    sucesso.value = `Horário ${criado.nome} criado com ${criado.totalAtribuicoes} atribuições.`
+    sucesso.value = `Horário ${criado.nome} criado com ${criado.totalDiarios} diários.`
   } catch (e) {
     novo.erro = mensagemDeErro(e)
   } finally {

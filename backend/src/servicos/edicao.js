@@ -1,6 +1,6 @@
 // Fase 4 — Editor manual de uma versão.
 //
-// F4-01: simular() diz, para uma aula (ou uma aula nova de uma atribuição), o que
+// F4-01: simular() diz, para uma aula (ou uma aula nova de um diário), o que
 // acontece em cada horário: livre, viola flexível ou viola rígida, com os motivos.
 // Usa os mesmos módulos de restrição do solver, em modo incremental.
 // F4-02 e seguintes: operações sobre as aulas (posicionar, trocar, criar, remover,
@@ -37,12 +37,12 @@ async function contexto(periodoId, versaoId) {
   })
   const inst = criarInstancia(problema)
   const linhas = (await db('aula').where({ versao_id: versaoId }).orderBy('id')).filter((a) =>
-    inst.idx.atribuicao.has(a.atribuicao_id)
+    inst.idx.diario.has(a.diario_id)
   )
   const grade = montarGrade(
     inst,
     linhas.map((a) => ({
-      atribuicaoId: a.atribuicao_id,
+      diarioId: a.diario_id,
       horarioId: a.horario_id,
       salaId: a.sala_id,
       fixada: !!a.fixada,
@@ -63,11 +63,10 @@ function avaliacaoDoContexto(ctx) {
   }
 }
 
-// Aulas que faltam alocar, por atribuição (lista lateral do editor).
+// Aulas que faltam alocar, por diário (lista lateral do editor).
 async function faltantes(periodoId, versaoId) {
-  const atribuicoes = await db('atribuicao as a')
+  const diarios = await db('diario as a')
     .join('turma as t', 't.id', 'a.turma_id')
-    .join('disciplina as d', 'd.id', 'a.disciplina_id')
     .where('a.periodo_id', periodoId)
     .where('a.versao_id', versaoId)
     .select(
@@ -76,32 +75,32 @@ async function faltantes(periodoId, versaoId) {
       'a.aulas_semanais',
       'a.tamanho_bloco',
       't.codigo as turma',
-      'd.sigla',
-      'd.nome as disciplina',
+      'a.sigla',
+      'a.disciplina',
       db('aula')
         .count('*')
-        .where({ versao_id: versaoId, atribuicao_id: db.ref('a.id') })
+        .where({ versao_id: versaoId, diario_id: db.ref('a.id') })
         .as('alocadas')
     )
-    .orderBy(['t.codigo', 'd.sigla'])
-  const pendentes = atribuicoes.filter((a) => a.aulas_semanais > Number(a.alocadas))
+    .orderBy(['t.codigo', 'a.sigla'])
+  const pendentes = diarios.filter((a) => a.aulas_semanais > Number(a.alocadas))
   if (!pendentes.length) return []
-  const professores = await db('atribuicao_professor as ap')
+  const professores = await db('diario_professor as ap')
     .join('professor as p', 'p.id', 'ap.professor_id')
     .whereIn(
-      'ap.atribuicao_id',
+      'ap.diario_id',
       pendentes.map((a) => a.id)
     )
-    .select('ap.atribuicao_id', 'p.id', 'p.nome', 'p.cor')
+    .select('ap.diario_id', 'p.id', 'p.nome', 'p.cor')
     .orderBy('p.nome')
   return pendentes.map((a) => ({
-    atribuicaoId: a.id,
+    diarioId: a.id,
     turmaId: a.turma_id,
     turma: a.turma,
     sigla: a.sigla,
     disciplina: a.disciplina,
     professores: professores
-      .filter((p) => p.atribuicao_id === a.id)
+      .filter((p) => p.diario_id === a.id)
       .map((p) => ({ id: p.id, nome: p.nome, cor: corDoProfessor(p.id, p.cor) })),
     tamanhoBloco: a.tamanho_bloco,
     faltam: a.aulas_semanais - Number(a.alocadas),
@@ -133,7 +132,7 @@ function salaPara(ctx, i, h) {
     !g.aulasDaSala(s, h).some((j) => j !== i) && inst.indisp.sala[s * inst.H + h] !== INDISPONIVEL
   const atual = g.sala[i]
   if (!inst.config.R7?.ativa) return atual >= 0 && livre(atual) ? atual : -1
-  const compativeis = inst.atrSalas[g.atr[i]]
+  const compativeis = inst.diarioSalas[g.diario[i]]
   if (atual >= 0 && compativeis.includes(atual) && livre(atual)) return atual
   return compativeis.find(livre) ?? -1
 }
@@ -160,7 +159,7 @@ const ORDEM_PROFESSOR = ['livre', 'evitar', 'ocupado', 'indisponivel']
 function situacaoProfessor(ctx, i, h) {
   const { inst, grade: g } = ctx
   let pior = 0
-  for (const p of inst.atrProfs[g.atr[i]]) {
+  for (const p of inst.diarioProfs[g.diario[i]]) {
     const indisp = inst.indisp.professor[p * inst.H + h]
     if (indisp === INDISPONIVEL) return 'indisponivel'
     if (g.aulasDoProfessor(p, h).some((j) => j !== i)) pior = Math.max(pior, 2)
@@ -169,7 +168,7 @@ function situacaoProfessor(ctx, i, h) {
   return ORDEM_PROFESSOR[pior]
 }
 
-export async function simular(periodoId, versaoId, { aulaId, atribuicaoId }) {
+export async function simular(periodoId, versaoId, { aulaId, diarioId }) {
   await buscarVersao(periodoId, versaoId)
   const ctx = await contexto(periodoId, versaoId)
   const { inst, grade: g, av } = ctx
@@ -178,8 +177,8 @@ export async function simular(periodoId, versaoId, { aulaId, atribuicaoId }) {
     i = ctx.indiceDaAula.get(aulaId)
     if (i === undefined) throw new ErroNaoEncontrado('Aula não encontrada nesta versão')
   } else {
-    const a = inst.idx.atribuicao.get(atribuicaoId)
-    if (a === undefined) throw new ErroNaoEncontrado('Atribuição não encontrada neste período')
+    const a = inst.idx.diario.get(diarioId)
+    if (a === undefined) throw new ErroNaoEncontrado('Diário não encontrado neste período')
     i = g.adicionar(a) // aula nova, ainda fora da grade: não altera nenhum custo
   }
   const hAtual = g.hor[i]
@@ -230,7 +229,7 @@ export async function simular(periodoId, versaoId, { aulaId, atribuicaoId }) {
       motivos,
     })
   }
-  return { aulaId: aulaId ?? null, atribuicaoId: inst.problema.atribuicoes[g.atr[i]].id, celulas }
+  return { aulaId: aulaId ?? null, diarioId: inst.problema.diarios[g.diario[i]].id, celulas }
 }
 
 // ---------- F4-02 e seguintes: alterações ----------
@@ -377,10 +376,10 @@ export function trocar(periodoId, versaoId, aulaA, aulaB) {
 // F4-07 — Alocar uma aula que estava faltando (ou recriar uma removida, no desfazer).
 export function criarAula(periodoId, versaoId, dados) {
   return editar(periodoId, versaoId, async (trx) => {
-    const atribuicao = await trx('atribuicao')
-      .where({ id: dados.atribuicaoId, periodo_id: periodoId, versao_id: versaoId })
+    const diario = await trx('diario')
+      .where({ id: dados.diarioId, periodo_id: periodoId, versao_id: versaoId })
       .first()
-    if (!atribuicao) throw new ErroNaoEncontrado('Atribuição não encontrada neste horário')
+    if (!diario) throw new ErroNaoEncontrado('Diário não encontrado neste horário')
     await validarDestino(trx, periodoId, dados)
     if (dados.salaId != null) {
       const ocupada = await trx('aula')
@@ -394,7 +393,7 @@ export function criarAula(periodoId, versaoId, dados) {
     }
     const [id] = await trx('aula').insert({
       versao_id: versaoId,
-      atribuicao_id: dados.atribuicaoId,
+      diario_id: dados.diarioId,
       horario_id: dados.horarioId,
       sala_id: dados.salaId ?? null,
       fixada: !!dados.fixada,
@@ -412,7 +411,7 @@ export function removerAula(periodoId, versaoId, aulaId) {
     return {
       removidas: [aulaId],
       removida: {
-        atribuicaoId: aula.atribuicao_id,
+        diarioId: aula.diario_id,
         horarioId: aula.horario_id,
         salaId: aula.sala_id,
         fixada: !!aula.fixada,

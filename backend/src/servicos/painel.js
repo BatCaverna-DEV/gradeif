@@ -9,6 +9,7 @@ import { gerenciador } from '../geracao/gerenciador.js'
 import { listar } from './dados.js'
 import { montarProblema } from './problema.js'
 import { listarVersoes } from './versoes.js'
+import { chave } from '../util/texto.js'
 
 const LIMITE_POR_TIPO = 5
 
@@ -22,30 +23,24 @@ export async function painelDoPeriodo(periodoId) {
   const periodo = await db('periodo_letivo').where({ id: periodoId }).first()
   if (!periodo) throw new ErroNaoEncontrado('Período letivo não encontrado')
 
-  const [turnos, horarios, professores, turmas, disciplinas, atribuicoes, salas] =
-    await Promise.all([
-      db('turno').where({ periodo_id: periodoId }).count({ n: '*' }).first(),
-      db('horario').where({ periodo_id: periodoId }).count({ n: '*' }).first(),
-      listar('professores', periodoId),
-      listar('turmas', periodoId),
-      listar('disciplinas', periodoId),
-      listar('atribuicoes', periodoId),
-      listar('salas', periodoId),
-    ])
-  const ultimaImportacao = await db('importacao')
-    .where({ periodo_id: periodoId })
-    .orderBy('id', 'desc')
-    .first()
+  const [turnos, horarios, professores, turmas, diarios, salas] = await Promise.all([
+    db('turno').where({ periodo_id: periodoId }).count({ n: '*' }).first(),
+    db('horario').where({ periodo_id: periodoId }).count({ n: '*' }).first(),
+    listar('professores', periodoId),
+    listar('turmas', periodoId),
+    listar('diarios', periodoId),
+    listar('salas', periodoId),
+  ])
 
   const pendencias = []
   const pendencia = (nivel, mensagem, rota = null) => pendencias.push({ nivel, mensagem, rota })
 
   if (!Number(horarios.n))
     pendencia('erro', 'Defina os turnos e os tempos de aula.', 'grade-horaria')
-  if (!turmas.length || !atribuicoes.length)
-    pendencia('erro', 'Importe turmas e atribuições.', 'importacao')
+  if (!turmas.length || !diarios.length)
+    pendencia('erro', 'O período ainda não tem turmas e diários.', 'dados')
 
-  const professoresDoPeriodo = professores.filter((p) => p.atribuicoes > 0)
+  const professoresDoPeriodo = professores.filter((p) => p.diarios > 0)
   const acima = professoresDoPeriodo.filter((p) => p.cargaAtribuida > p.cargaMaxima)
   if (acima.length)
     pendencia(
@@ -57,15 +52,15 @@ export async function painelDoPeriodo(periodoId) {
   if (inativos.length)
     pendencia(
       'aviso',
-      `Professores inativos com atribuições (ficam fora da geração): ${resumir(inativos.map((p) => p.nome))}.`,
+      `Professores inativos com diários (ficam fora da geração): ${resumir(inativos.map((p) => p.nome))}.`,
       'dados'
     )
-  // Turmas criadas pela planilha de oferta sem a coluna Turno: ficaram com todos os turnos.
+  // Turmas sem turno confirmado: permitem todos os turnos até alguém salvá-las em Dados.
   const semTurno = turmas.filter((t) => !t.turnosDefinidos)
   if (semTurno.length)
     pendencia(
       'erro',
-      `Defina o turno das turmas importadas (hoje permitem todos os turnos): ${resumir(semTurno.map((t) => t.codigo))}.`,
+      `Defina o turno das turmas (hoje permitem todos os turnos): ${resumir(semTurno.map((t) => t.codigo))}.`,
       'dados'
     )
   const naoCabem = turmas.filter((t) => t.aulasSemanais > t.temposDisponiveis)
@@ -76,27 +71,27 @@ export async function painelDoPeriodo(periodoId) {
       'dados'
     )
   if (!salas.some((s) => s.ativa))
-    pendencia('aviso', 'Nenhuma sala ativa: a grade sai sem salas.', 'importacao')
+    pendencia('aviso', 'Nenhuma sala ativa: a grade sai sem salas.', 'dados')
 
   // Regras do núcleo: salas compatíveis e consistência dos dados.
-  if (atribuicoes.length && Number(horarios.n)) {
+  if (diarios.length && Number(horarios.n)) {
     try {
       const { problema, avisos } = await montarProblema(periodoId)
       const inst = criarInstancia(problema)
       const semSala = []
       for (let a = 0; a < inst.A; a++) {
-        if (inst.atrSemSalaCompativel[a])
+        if (inst.diarioSemSalaCompativel[a])
           semSala.push(
-            `${inst.rotuloAtribuicao(a)} (${inst.atrTipo[a]}, ${inst.atrCapacidade[a]} alunos)`
+            `${inst.rotuloDiario(a)} (${inst.diarioTipo[a]}, ${inst.diarioCapacidade[a]} alunos)`
           )
       }
       if (semSala.length)
         pendencia(
           'erro',
-          `Atribuições sem sala compatível em tipo e capacidade: ${resumir(semSala)}. Divida a turma em grupos paralelos ou ajuste as salas.`,
+          `Diários sem sala compatível em tipo e capacidade: ${resumir(semSala)}. Divida a turma em grupos paralelos ou ajuste as salas.`,
           'dados'
         )
-      for (const a of avisos.filter((x) => x.startsWith('Atribuição')))
+      for (const a of avisos.filter((x) => x.startsWith('Diário')))
         pendencia('aviso', `${a}.`, 'dados')
     } catch (erro) {
       pendencia('erro', erro.message, 'dados')
@@ -110,11 +105,11 @@ export async function painelDoPeriodo(periodoId) {
       horarios: Number(horarios.n),
       turmas: turmas.length,
       professores: professoresDoPeriodo.length,
-      disciplinas: disciplinas.filter((d) => d.atribuicoes > 0).length,
-      atribuicoes: atribuicoes.length,
-      aulasSemanais: atribuicoes.reduce((s, a) => s + a.aulasSemanais, 0),
+      // Disciplinas distintas nos diários da oferta (pelo nome).
+      disciplinas: new Set(diarios.map((a) => chave(a.disciplina))).size,
+      diarios: diarios.length,
+      aulasSemanais: diarios.reduce((s, a) => s + a.aulasSemanais, 0),
       salasAtivas: salas.filter((s) => s.ativa).length,
-      ultimaImportacao: ultimaImportacao?.criado_em ?? null,
     },
     pendencias,
     versoes: {

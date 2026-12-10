@@ -38,18 +38,9 @@ const routes = [
         meta: { titulo: 'Turnos e tempos de aula', perfis: GESTOR },
         props: (rota) => ({ id: Number(rota.params.id) }),
       },
-      {
-        path: 'importacao',
-        name: 'importacao',
-        component: () => import('@/views/ImportacaoView.vue'),
-        meta: { titulo: 'Importação', perfis: GESTOR },
-      },
-      {
-        path: 'batcaverna',
-        name: 'batcaverna',
-        component: () => import('@/views/BatcavernaView.vue'),
-        meta: { titulo: 'Sincronização com o Batcaverna', perfis: GESTOR },
-      },
+      // Endereços antigos (importação e sincronização, removidas): vão para Dados.
+      { path: 'importacao', redirect: { name: 'dados' } },
+      { path: 'batcaverna', redirect: { name: 'dados' } },
       {
         path: 'dados',
         name: 'dados',
@@ -106,11 +97,16 @@ const routes = [
         props: (rota) => ({ id: Number(rota.params.id) }),
       },
       {
-        path: 'versoes/:id/atribuicoes',
-        name: 'horario-atribuicoes',
-        component: () => import('@/views/HorarioAtribuicoesView.vue'),
-        meta: { titulo: 'Atribuições do horário', perfis: GESTOR },
+        path: 'versoes/:id/diarios',
+        name: 'horario-diarios',
+        component: () => import('@/views/HorarioDiariosView.vue'),
+        meta: { titulo: 'Diários do horário', perfis: GESTOR },
         props: (rota) => ({ id: Number(rota.params.id) }),
+      },
+      // Endereço antigo, de quando o diário se chamava atribuição.
+      {
+        path: 'versoes/:id/atribuicoes',
+        redirect: (rota) => ({ name: 'horario-diarios', params: rota.params }),
       },
       {
         path: 'versoes/comparar',

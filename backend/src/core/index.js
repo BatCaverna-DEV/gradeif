@@ -9,15 +9,15 @@ export { validarProblema, validarSolucao } from './problema.js'
 export { ErroProblema, criarInstancia } from './instancia.js'
 export { PESO_RIGIDA } from './avaliador.js'
 
-// Monta a grade de uma lista de aulas { atribuicaoId, horarioId, salaId, fixada }.
+// Monta a grade de uma lista de aulas { diarioId, horarioId, salaId, fixada }.
 export function montarGrade(inst, aulas) {
   const g = new Grade(inst)
   const erros = []
   aulas.forEach((aula, k) => {
-    const a = inst.idx.atribuicao.get(aula.atribuicaoId)
+    const a = inst.idx.diario.get(aula.diarioId)
     const h = inst.idx.horario.get(aula.horarioId)
     const s = aula.salaId == null ? -1 : inst.idx.sala.get(aula.salaId)
-    if (a === undefined) erros.push(`Aula ${k + 1}: atribuição ${aula.atribuicaoId} não existe`)
+    if (a === undefined) erros.push(`Aula ${k + 1}: diário ${aula.diarioId} não existe`)
     if (h === undefined) erros.push(`Aula ${k + 1}: horário ${aula.horarioId} não existe`)
     if (s === undefined) erros.push(`Aula ${k + 1}: sala ${aula.salaId} não existe`)
     // Mantém a posição da aula igual à da lista, mesmo com erro, para as violações.

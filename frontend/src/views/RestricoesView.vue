@@ -5,7 +5,7 @@
         <h1 class="h3 mb-0">Restrições</h1>
         <p class="text-body-secondary mb-0">
           Regras que o solver cumpre e pesos das preferências{{
-            periodo ? ` no período ${periodo.nome}` : ''
+            periodo ? ` no período ${periodo.descricao}` : ''
           }}. As mudanças valem para as próximas gerações e avaliações.
         </p>
       </div>
