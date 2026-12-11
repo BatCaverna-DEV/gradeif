@@ -51,10 +51,13 @@
             />
           </BFormGroup>
           <BButton
-            v-if="!travado(turno)"
+            v-if="turno.id"
             variant="outline-danger"
             size="sm"
-            @click="turnos.splice(i, 1)"
+            @click="paraExcluir = turno"
+            >Excluir turno</BButton
+          >
+          <BButton v-else variant="outline-danger" size="sm" @click="turnos.splice(i, 1)"
             >Remover turno</BButton
           >
         </div>
@@ -117,6 +120,20 @@
         </BButton>
       </div>
     </template>
+
+    <BModal
+      :model-value="!!paraExcluir"
+      title="Excluir turno"
+      ok-title="Excluir"
+      ok-variant="danger"
+      cancel-title="Cancelar"
+      @update:model-value="(v) => !v && (paraExcluir = null)"
+      @ok="excluirTurno"
+    >
+      Excluir o turno <strong>{{ paraExcluir?.nome }}</strong> apaga seus tempos de aula e as
+      indisponibilidades marcadas neles. Turnos usados por turmas ou com aulas em versões de grade
+      não podem ser excluídos. Esta ação não pode ser desfeita.
+    </BModal>
   </div>
 </template>
 
@@ -129,6 +146,7 @@ import {
   BFormCheckboxGroup,
   BFormGroup,
   BFormInput,
+  BModal,
   BSpinner,
   BTableSimple,
   BThead,
@@ -249,6 +267,7 @@ async function carregar() {
     if (grade.turnos.length) {
       dias.value = grade.dias
       turnos.value = grade.turnos.map((t) => ({
+        id: t.id,
         nome: t.nome,
         salvo: true,
         tempos: t.tempos.map((x) => ({ ...x })),
@@ -264,6 +283,23 @@ async function carregar() {
   }
 }
 
+const paraExcluir = ref(null)
+
+// Exclusão imediata no servidor; as edições não salvas dos outros turnos continuam na tela.
+async function excluirTurno() {
+  const turno = paraExcluir.value
+  paraExcluir.value = null
+  erro.value = ''
+  sucesso.value = ''
+  try {
+    await http.delete(`/periodos/${props.id}/turnos/${turno.id}`)
+    turnos.value = turnos.value.filter((t) => t !== turno)
+    sucesso.value = `Turno ${turno.nome} excluído.`
+  } catch (e) {
+    erro.value = mensagemDeErro(e)
+  }
+}
+
 async function salvar() {
   salvando.value = true
   erro.value = ''
@@ -275,7 +311,10 @@ async function salvar() {
     }
     const grade = await http.put(`/periodos/${props.id}/grade-horaria`, corpo)
     novaGrade.value = false
-    for (const t of turnos.value) t.salvo = true
+    for (const t of turnos.value) {
+      t.salvo = true
+      t.id = grade.turnos.find((g) => g.nome.toLowerCase() === t.nome.trim().toLowerCase())?.id
+    }
     sucesso.value = `Grade horária salva: ${grade.horarios.length} tempos de aula na semana.`
   } catch (e) {
     erro.value = mensagemDeErro(e)

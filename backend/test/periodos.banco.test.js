@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, inject, it } from 'vitest'
 import request from 'supertest'
 import { criarApp } from '../src/app.js'
 import { db, encerrarBanco } from '../src/db/knex.js'
-import { definirGradeHoraria, obterGradeHoraria } from '../src/servicos/periodos.js'
+import { definirGradeHoraria, excluirTurno, obterGradeHoraria } from '../src/servicos/periodos.js'
 import { GESTOR, criarGestor, criarPeriodo, limparBanco } from './ajuda/banco.js'
 import { criarCenario } from './ajuda/cenario.js'
 
@@ -147,6 +147,41 @@ describe.skipIf(!banco)('grade horária do período', () => {
     repetida.turnos[1].nome = 'matutino'
     await expect(definirGradeHoraria(periodo.periodoId, repetida)).rejects.toMatchObject({
       status: 400,
+    })
+  })
+
+  it('exclui um turno, mesmo com horários criados', async () => {
+    await db('versao_grade').insert({ periodo_id: periodo.periodoId, nome: 'Horário 1' })
+    const antes = await obterGradeHoraria(periodo.periodoId)
+    const noturno = antes.turnos.find((t) => t.nome === 'Noturno')
+
+    await excluirTurno(periodo.periodoId, noturno.id)
+
+    const depois = await obterGradeHoraria(periodo.periodoId)
+    expect(depois.turnos.map((t) => t.nome)).toEqual(['Matutino', 'Vespertino'])
+    expect(depois.horarios).toHaveLength(20)
+  })
+
+  it('recusa excluir turno usado por turma, de outro período ou o último', async () => {
+    await criarCenario(periodo.periodoId) // INF1V usa o Vespertino
+    const { turnos } = await obterGradeHoraria(periodo.periodoId)
+    const vespertino = turnos.find((t) => t.nome === 'Vespertino')
+    await expect(excluirTurno(periodo.periodoId, vespertino.id)).rejects.toMatchObject({
+      status: 409,
+      message: 'O turno Vespertino é usado pelas turmas INF1V; ajuste-as antes de excluí-lo',
+    })
+
+    const outro = await criarPeriodo('2027.2')
+    await expect(excluirTurno(outro.periodoId, vespertino.id)).rejects.toMatchObject({
+      status: 404,
+    })
+
+    const { turnos: doOutro } = await obterGradeHoraria(outro.periodoId)
+    await excluirTurno(outro.periodoId, doOutro[0].id)
+    await excluirTurno(outro.periodoId, doOutro[1].id)
+    await expect(excluirTurno(outro.periodoId, doOutro[2].id)).rejects.toMatchObject({
+      status: 409,
+      message: 'O período precisa ter ao menos um turno',
     })
   })
 })

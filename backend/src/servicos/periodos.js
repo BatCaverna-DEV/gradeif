@@ -107,6 +107,45 @@ export async function obterGradeHoraria(periodoId) {
   }
 }
 
+// Exclui um turno do período (e seus tempos de aula, com as indisponibilidades neles).
+// Funciona mesmo com versões de grade, desde que nenhuma turma o use e nenhuma aula
+// esteja marcada em seus tempos.
+export async function excluirTurno(periodoId, turnoId) {
+  await buscarLinha(periodoId)
+  await db.transaction(async (trx) => {
+    const turno = await trx('turno').where({ id: turnoId, periodo_id: periodoId }).first()
+    if (!turno) throw new ErroNaoEncontrado('Turno não encontrado')
+
+    const [{ total }] = await trx('turno').where({ periodo_id: periodoId }).count({ total: '*' })
+    if (Number(total) <= 1) throw new ErroConflito('O período precisa ter ao menos um turno')
+
+    const turmas = await trx('turma')
+      .where({ periodo_id: periodoId })
+      .select('codigo', 'turnos_permitidos')
+    const usam = turmas
+      .filter((t) => (json(t.turnos_permitidos) ?? []).includes(turno.id))
+      .map((t) => t.codigo)
+    if (usam.length) {
+      throw new ErroConflito(
+        `O turno ${turno.nome} é usado pelas turmas ${usam.join(', ')}; ajuste-as antes de excluí-lo`
+      )
+    }
+
+    const aulas = await trx('aula')
+      .join('horario', 'horario.id', 'aula.horario_id')
+      .where('horario.turno_id', turno.id)
+      .count({ total: '*' })
+      .first()
+    if (Number(aulas.total) > 0) {
+      throw new ErroConflito(
+        `O turno ${turno.nome} tem aulas em versões de grade; exclua-as antes de excluí-lo`
+      )
+    }
+
+    await trx('turno').where({ id: turno.id }).delete() // horários saem em cascata
+  })
+}
+
 // Com horários (versões de grade) criados, as aulas apontam para os tempos de aula:
 // a grade horária só pode ganhar turnos novos (um turno do superior com aulas de
 // 1 h, por exemplo). Dias letivos e os turnos e tempos que já existem ficam como

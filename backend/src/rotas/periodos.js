@@ -128,6 +128,18 @@ rotas.put(
   }
 )
 
+rotas.delete(
+  '/:id/turnos/:turnoId',
+  exigirPerfil(PERFIS.GESTOR),
+  validar({
+    params: IdParams.extend({ turnoId: z.coerce.number().int().positive() }),
+  }),
+  async (req, res) => {
+    await servico.excluirTurno(req.params.id, req.params.turnoId)
+    res.status(204).end()
+  }
+)
+
 // F3-11 — Situação do período para o painel.
 rotas.get(
   '/:id/painel',
