@@ -515,7 +515,95 @@ function turnosDaTurma(dados, turma, aulas) {
 
 export const orientacaoDaTurma = (turnos) => (turnos.length <= 1 ? 'landscape' : 'portrait')
 
-function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
+// Turmas agrupadas pelo turno principal, na ordem dos turnos do período (matutino,
+// vespertino, noturno) e, dentro de cada grupo, por nome. O turno principal é o que tem
+// mais aulas da turma (no empate, o que vem antes); sem aulas, o primeiro turno permitido.
+// Turma sem nenhum turno fica num último grupo, "Sem turno definido".
+export function agruparTurmasPorTurno(dados) {
+  const { turnos } = dados.gradeHoraria
+  const ordemDoTurno = new Map(turnos.map((t, i) => [t.id, t.ordem ?? i]))
+  const horario = new Map(dados.gradeHoraria.horarios.map((h) => [h.id, h]))
+  const contagem = new Map()
+  for (const a of dados.aulas) {
+    const h = horario.get(a.horarioId)
+    if (!h) continue
+    const porTurno = contagem.get(a.turmaId) ?? new Map()
+    porTurno.set(h.turnoId, (porTurno.get(h.turnoId) ?? 0) + 1)
+    contagem.set(a.turmaId, porTurno)
+  }
+  const ordemDaTurma = (turma) => {
+    const porTurno = contagem.get(turma.id)
+    let candidatos = porTurno ? [...porTurno.keys()] : []
+    if (porTurno) {
+      const maior = Math.max(...porTurno.values())
+      candidatos = candidatos.filter((id) => porTurno.get(id) === maior)
+    } else if (turma.turnosDefinidos !== false) candidatos = turma.turnos ?? []
+    const ordens = candidatos.map((id) => ordemDoTurno.get(id)).filter((o) => o != null)
+    return ordens.length ? Math.min(...ordens) : Infinity
+  }
+  const porNome = (x, y) => x.nome.localeCompare(y.nome, 'pt-BR', { numeric: true })
+  const grupos = new Map()
+  for (const turma of dados.recursos.turma) {
+    const ordem = ordemDaTurma(turma)
+    if (!grupos.has(ordem)) grupos.set(ordem, [])
+    grupos.get(ordem).push(turma)
+  }
+  return [...grupos]
+    .sort(([x], [y]) => x - y)
+    .map(([ordem, turmas]) => {
+      const turno = turnos.find((t, i) => (t.ordem ?? i) === ordem)
+      return {
+        turno: turno ?? null,
+        nome: turno ? turno.nome : 'Sem turno definido',
+        turmas: turmas.sort(porNome),
+      }
+    })
+}
+
+export const ordenarTurmasPorTurno = (dados) =>
+  agruparTurmasPorTurno(dados).flatMap((g) => g.turmas)
+
+// Faixa que abre cada grupo de turno: nome do turno, horário e quantas turmas.
+const ALTURA_FAIXA = 24 // faixa de 19,5 + vão de 4
+function faixaDoTurno(grupo, { largura, pageBreak, pageOrientation }) {
+  const { turno, turmas } = grupo
+  const faixa = turno?.tempos?.length
+    ? `  ·  ${horaCurta(turno.tempos[0].horaInicio)} às ${horaCurta(turno.tempos.at(-1).horaFim)}`
+    : ''
+  const n = turmas.length
+  return {
+    table: {
+      widths: [largura],
+      body: [
+        [
+          {
+            text: [
+              { text: `TURNO ${grupo.nome.toUpperCase()}`, bold: true, characterSpacing: 1.2 },
+              { text: faixa, color: '#d7efd9' },
+              { text: `  ·  ${n} ${n === 1 ? 'turma' : 'turmas'}`, color: '#d7efd9' },
+            ],
+            color: '#ffffff',
+            fillColor: COR.verde,
+            fontSize: 9,
+          },
+        ],
+      ],
+    },
+    layout: {
+      hLineWidth: () => 0,
+      vLineWidth: () => 0,
+      paddingLeft: () => 8,
+      paddingRight: () => 8,
+      paddingTop: () => 4,
+      paddingBottom: () => 4,
+    },
+    margin: [0, 0, 0, 4],
+    pageBreak,
+    pageOrientation,
+  }
+}
+
+function paginaDaTurma(dados, turma, { quebra, sumario, margens, grupo = null }) {
   const { gradeHoraria, periodo } = dados
   const aulas = dados.aulas.filter(daVisao('turma', turma.id))
   const cores = coresDasDisciplinas(aulas)
@@ -556,6 +644,7 @@ function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
     topo -
     base -
     ALTURA_CABECALHO_PAGINA -
+    (grupo ? ALTURA_FAIXA : 0) -
     8 -
     alturaDias -
     2 * PAD -
@@ -672,12 +761,21 @@ function paginaDaTurma(dados, turma, { quebra, sumario, margens }) {
   return {
     orientacao,
     conteudo: [
+      ...(grupo
+        ? [
+            faixaDoTurno(grupo, {
+              largura: pagina.largura - esquerda - direita,
+              pageBreak: quebra ? 'before' : undefined,
+              pageOrientation: orientacao,
+            }),
+          ]
+        : []),
       cabecalhoDaPagina(dados, {
         titulo: turma.nome,
         contexto,
         largura: pagina.largura - esquerda - direita,
         tocItem: sumario ? 'sumario-turma' : false,
-        pageBreak: quebra ? 'before' : undefined,
+        pageBreak: quebra && !grupo ? 'before' : undefined,
         pageOrientation: orientacao,
       }),
       {
@@ -882,9 +980,16 @@ export async function gerarPdf(dados, { tipo, recursoId = null }) {
   if (tipo === 'campus') {
     const { periodo, recursos } = dados
     conteudo = capaDoCampus(dados)
-    for (const r of recursos.turma)
-      conteudo.push(
-        ...paginaDaTurma(dados, r, { quebra: true, sumario: true, margens: MARGENS }).conteudo
+    for (const g of agruparTurmasPorTurno(dados))
+      g.turmas.forEach((r, k) =>
+        conteudo.push(
+          ...paginaDaTurma(dados, r, {
+            quebra: true,
+            sumario: true,
+            margens: MARGENS,
+            grupo: k === 0 ? g : null,
+          }).conteudo
+        )
       )
     for (const t of ['professor', 'sala']) {
       for (const r of recursos[t])
@@ -893,14 +998,17 @@ export async function gerarPdf(dados, { tipo, recursoId = null }) {
     titulo = `Horário ${periodo.descricao} — campus`
     nomeArquivo = nomeDeArquivo('horario', periodo.descricao, 'campus') + '.pdf'
   } else if (tipo === 'turma') {
-    let lista = dados.recursos.turma
+    // Todas as turmas: agrupadas por turno, cada grupo aberto por uma faixa. Uma turma só: sem faixa.
+    let lista = agruparTurmasPorTurno(dados).flatMap((g) =>
+      g.turmas.map((turma, k) => ({ ...turma, grupo: k === 0 ? g : null }))
+    )
     if (recursoId != null) {
-      lista = lista.filter((r) => r.id === recursoId)
+      lista = lista.filter((r) => r.id === recursoId).map((r) => ({ ...r, grupo: null }))
       if (!lista.length) throw new ErroNaoEncontrado('Recurso sem aulas nesta versão')
     }
     if (!lista.length) throw new ErroValidacao([], 'Nenhum(a) turma com aulas nesta versão')
-    const paginas = lista.map((r, k) =>
-      paginaDaTurma(dados, r, { quebra: k > 0, sumario: false, margens: MARGENS })
+    const paginas = lista.map(({ grupo, ...r }, k) =>
+      paginaDaTurma(dados, r, { quebra: k > 0, sumario: false, margens: MARGENS, grupo })
     )
     const escopo = recursoId != null ? lista[0].nome : TITULOS.turma
     titulo = `Horário ${dados.periodo.descricao} — ${escopo}`
