@@ -96,6 +96,22 @@
               :options="opcoesRecurso"
               :aria-label="`Escolher ${visao}`"
             />
+            <BButton
+              size="sm"
+              variant="outline-secondary"
+              :disabled="indiceRecurso <= 0"
+              aria-label="Anterior"
+              @click="andar(-1)"
+              >‹</BButton
+            >
+            <BButton
+              size="sm"
+              variant="outline-secondary"
+              :disabled="indiceRecurso < 0 || indiceRecurso >= ordemRecurso.length - 1"
+              aria-label="Próximo"
+              @click="andar(1)"
+              >›</BButton
+            >
             <!-- Legenda na mesma linha (antes era uma linha própria). -->
             <span class="legenda small text-nowrap" aria-hidden="true">
               <span class="amostra nivel-livre"></span> livre
@@ -546,8 +562,17 @@ const opcoesRecurso = computed(() => {
   if (semTurno.length) grupos.push({ label: 'Sem turno', options: semTurno })
   return grupos.filter((g) => g.options.length)
 })
-// A primeira opção como aparece no seletor (dentro dos grupos, se houver).
-const primeiraOpcao = () => opcoesRecurso.value.flatMap((o) => o.options ?? [o])[0]?.value ?? null
+// As opções na ordem em que aparecem no seletor (dentro dos grupos, se houver).
+const ordemRecurso = computed(() => opcoesRecurso.value.flatMap((o) => o.options ?? [o]))
+const primeiraOpcao = () => ordemRecurso.value[0]?.value ?? null
+const indiceRecurso = computed(() =>
+  ordemRecurso.value.findIndex((o) => o.value === recursoId.value)
+)
+// Setas ‹ ›: vai para a turma, o professor ou a sala anterior ou seguinte.
+function andar(passo) {
+  const proximo = ordemRecurso.value[indiceRecurso.value + passo]
+  if (proximo) recursoId.value = proximo.value
+}
 const rotuloRecurso = computed(
   () => itensRecurso.value.find((o) => o.value === recursoId.value)?.text ?? ''
 )
