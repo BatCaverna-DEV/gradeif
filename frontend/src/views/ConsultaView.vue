@@ -1,5 +1,5 @@
 <!--
-  F5-06 — Consulta pública, sem login: grade publicada por turma, professor ou sala.
+  F5-06 — Consulta pública, sem login: grade publicada por turma ou sala.
   O endereço guarda a escolha (/consulta/periodo/tipo/id), para enviar o link direto.
 -->
 <template>
@@ -17,7 +17,7 @@
     <BContainer fluid class="py-4 conteudo">
       <h1 class="h3 mb-1">Consulta de horários</h1>
       <p class="text-body-secondary mb-4">
-        Escolha o período e veja a grade publicada por turma, professor ou sala.
+        Escolha o período e veja a grade publicada por turma ou sala.
       </p>
 
       <BAlert :model-value="!!erro" variant="danger">{{ erro }}</BAlert>
@@ -98,6 +98,7 @@
           :aulas="aulasVisiveis"
           :visao="tipo"
           :turnos-fixos="turnosFixos"
+          nome-completo
           :titulo="`Horário de ${nomeRecurso}`"
         />
       </BCard>
@@ -126,9 +127,10 @@ import { formatarDataHora } from '@/utils/formato'
 import { baixarArquivo } from '@/utils/download'
 import logo from '@/assets/logo-gradeif.webp'
 
+// Sem a visão por professor: a consulta pública mostra só turmas e salas. Um link
+// antigo de professor abre na visão por turma.
 const VISOES = [
   { valor: 'turma', rotulo: 'Turma' },
-  { valor: 'professor', rotulo: 'Professor' },
   { valor: 'sala', rotulo: 'Sala' },
 ]
 
@@ -143,8 +145,10 @@ const baixando = ref(false)
 const copiado = ref(false)
 
 const periodoId = ref(Number(rota.params.periodoId) || null)
-const tipo = ref(VISOES.some((v) => v.valor === rota.params.tipo) ? rota.params.tipo : 'turma')
-const recursoId = ref(Number(rota.params.recursoId) || null)
+const tipoValido = VISOES.some((v) => v.valor === rota.params.tipo)
+const tipo = ref(tipoValido ? rota.params.tipo : 'turma')
+// Com um tipo que não existe mais (professor), o id do endereço não vale para a turma.
+const recursoId = ref((tipoValido && Number(rota.params.recursoId)) || null)
 
 const opcoesPeriodo = computed(() =>
   periodos.value.map((p) => ({ value: p.id, text: p.descricao }))
@@ -165,7 +169,6 @@ const turnosFixos = computed(() =>
 const aulasVisiveis = computed(() =>
   (dados.value?.aulas ?? []).filter((a) => {
     if (tipo.value === 'turma') return a.turmaId === recursoId.value
-    if (tipo.value === 'professor') return a.professores.some((p) => p.id === recursoId.value)
     return a.salaId === recursoId.value
   })
 )

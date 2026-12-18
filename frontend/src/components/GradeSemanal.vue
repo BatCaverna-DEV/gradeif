@@ -87,7 +87,9 @@
                 @drop.stop.prevent="aoSoltar(turno.id, d, tempo.ordem, a)"
               >
                 <span class="d-flex justify-content-between gap-1">
-                  <strong>{{ a.sigla }}</strong>
+                  <strong :class="{ 'nome-disciplina': nomeCompleto }">{{
+                    nomeCompleto ? a.disciplina || a.sigla : a.sigla
+                  }}</strong>
                   <span>
                     <span v-if="a.fixada" class="badge text-bg-secondary" title="Aula fixada"
                       >fixa</span
@@ -136,6 +138,8 @@ const props = defineProps({
   selecionada: { type: Number, default: null }, // id da aula selecionada
   // Marca as células em que o professor da aula selecionada está disponível.
   mostrarProfessor: { type: Boolean, default: false },
+  // Cartão com o nome completo da disciplina no lugar da sigla (consulta pública).
+  nomeCompleto: { type: Boolean, default: false },
   // Consulta do horário de um professor: horarioId → livre | evitar | indisponivel |
   // ocupado (utils/disponibilidadeProfessor). Indisponível e "prefere evitar" ficam
   // riscados (vermelho e amarelo); livre fica sem marca.
@@ -440,6 +444,11 @@ function descricao(a) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Nome completo da disciplina: quebra a linha em vez de cortar. */
+.nome-disciplina {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .celula-choque {
   background: var(--bs-danger-bg-subtle);

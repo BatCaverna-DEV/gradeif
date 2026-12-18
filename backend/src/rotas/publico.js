@@ -1,9 +1,9 @@
 // F5-06 — Consulta pública, sem login, da grade publicada de cada período.
 //   GET /api/publico/periodos                         períodos com versão publicada
 //   GET /api/publico/periodos/:id                     grade horária, recursos e aulas
-//   GET /api/publico/periodos/:id/pdf?tipo=&recurso=  PDF de uma turma, professor ou sala
+//   GET /api/publico/periodos/:id/pdf?tipo=&recurso=  PDF de uma turma ou sala
 // Só expõe o que já está no mural: siglas, nomes, turmas, salas e horários. Nada
-// de e-mail, SIAPE, carga ou indisponibilidade.
+// de e-mail, SIAPE, carga ou indisponibilidade. Sem visão nem PDF por professor.
 import { Router } from 'express'
 import { z } from 'zod'
 import { db } from '../db/knex.js'
@@ -48,7 +48,7 @@ rotas.get('/periodos/:id', validar({ params: Periodo }), async (req, res) => {
     periodo: dados.periodo,
     versao: { nome: dados.versao.nome, publicadaEm: dados.versao.publicadaEm },
     gradeHoraria: dados.gradeHoraria,
-    recursos: dados.recursos,
+    recursos: { turma: dados.recursos.turma, sala: dados.recursos.sala },
     aulas: dados.aulas.map((a) => ({
       id: a.id,
       horarioId: a.horarioId,
@@ -72,7 +72,7 @@ rotas.get(
   validar({
     params: Periodo,
     query: z.object({
-      tipo: z.enum(['turma', 'professor', 'sala']),
+      tipo: z.enum(['turma', 'sala']),
       recurso: z.coerce.number().int().positive(),
     }),
   }),

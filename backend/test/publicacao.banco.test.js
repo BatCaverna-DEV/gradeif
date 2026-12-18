@@ -112,6 +112,13 @@ describe.skipIf(!banco)('publicação e consulta (Fase 5)', () => {
         .expect(200)
       expect(pdf.headers['content-type']).toBe('application/pdf')
       expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-')
+
+      // Sem visão por professor: nem lista de professores, nem PDF de professor.
+      expect(Object.keys(body.recursos).sort()).toEqual(['sala', 'turma'])
+      const professor = body.aulas[0].professores[0].id
+      await anonimo
+        .get(`/api/publico/periodos/${periodoId}/pdf?tipo=professor&recurso=${professor}`)
+        .expect(400)
     })
   })
 
