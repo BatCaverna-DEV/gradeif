@@ -428,6 +428,15 @@ function descricao(a) {
   background: var(--fundo-professor, var(--bs-body-bg));
   color: var(--bs-body-color);
 }
+/* Uma aula só na célula ocupa a altura toda: sem isso, o cartão tem a altura do
+   texto, e um nome de disciplina que quebra a linha deixa os vizinhos da mesma
+   linha mais baixos que o quadro. */
+.grade td > .cartao:only-of-type {
+  height: 100%;
+}
+.grade td > .cartao:last-of-type {
+  margin-bottom: 0;
+}
 .cartao:hover,
 .cartao:focus-visible {
   border-color: var(--bs-primary);
