@@ -101,7 +101,7 @@ const COR = {
   fraco: '#7b8794',
   filete: '#cbd2d9',
   vazio: '#f5f6f8',
-  aula: '#e4e7eb',
+  aula: '#eceef1',
   verde: '#1f5e22',
   aviso: '#a8410f',
   alerta: '#000000',
