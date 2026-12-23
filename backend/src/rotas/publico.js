@@ -2,6 +2,7 @@
 //   GET /api/publico/periodos                         períodos com versão publicada
 //   GET /api/publico/periodos/:id                     grade horária, recursos e aulas
 //   GET /api/publico/periodos/:id/pdf?tipo=&recurso=  PDF de uma turma ou sala
+//   GET /api/publico/periodos/:id/pdf?tipo=turma      PDF de todas as turmas, por turno
 // Só expõe o que já está no mural: siglas, nomes, turmas, salas e horários. Nada
 // de e-mail, SIAPE, carga ou indisponibilidade. Sem visão nem PDF por professor.
 import { Router } from 'express'
@@ -71,16 +72,21 @@ rotas.get(
   '/periodos/:id/pdf',
   validar({
     params: Periodo,
-    query: z.object({
-      tipo: z.enum(['turma', 'sala']),
-      recurso: z.coerce.number().int().positive(),
-    }),
+    query: z
+      .object({
+        tipo: z.enum(['turma', 'sala']),
+        recurso: z.coerce.number().int().positive().optional(),
+      })
+      .refine((q) => q.tipo === 'turma' || q.recurso != null, {
+        path: ['recurso'],
+        message: 'Informe a sala',
+      }),
   }),
   async (req, res) => {
     const versao = await versaoPublicada(req.params.id)
     const dados = await exportacao.carregarGrade(req.params.id, versao.id)
     const { tipo, recurso } = req.validatedQuery
-    const arquivo = await exportacao.gerarPdf(dados, { tipo, recursoId: recurso })
+    const arquivo = await exportacao.gerarPdf(dados, { tipo, recursoId: recurso ?? null })
     exportacao.enviarArquivo(res, arquivo, exportacao.PDF)
   }
 )
