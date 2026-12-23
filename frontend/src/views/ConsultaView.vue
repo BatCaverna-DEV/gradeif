@@ -15,10 +15,24 @@
     </header>
 
     <BContainer fluid class="py-4 conteudo">
-      <h1 class="h3 mb-1">Consulta de horários</h1>
-      <p class="text-body-secondary mb-4">
-        Escolha o período e veja a grade publicada por turma ou sala.
-      </p>
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-4">
+        <div>
+          <h1 class="h3 mb-1">Consulta de horários</h1>
+          <p class="text-body-secondary mb-0">
+            Escolha o período e veja a grade publicada por turma ou sala.
+          </p>
+        </div>
+        <BButton
+          v-if="dados?.recursos.turma.length"
+          variant="outline-primary"
+          :disabled="!!baixando"
+          title="Um só arquivo, com as turmas agrupadas por turno"
+          @click="baixarPdf('todas')"
+        >
+          <BSpinner v-if="baixando === 'todas'" small class="me-1" />
+          <i v-else class="bi bi-file-earmark-pdf me-1" aria-hidden="true" />PDF de todas as turmas
+        </BButton>
+      </div>
 
       <BAlert :model-value="!!erro" variant="danger">{{ erro }}</BAlert>
 
@@ -55,10 +69,10 @@
         <BCol cols="12" sm="6" lg="3" class="d-flex gap-2">
           <BButton
             variant="outline-secondary"
-            :disabled="!recursoId || baixando"
-            @click="baixarPdf"
+            :disabled="!recursoId || !!baixando"
+            @click="baixarPdf('selecionado')"
           >
-            <BSpinner v-if="baixando" small class="me-1" />PDF
+            <BSpinner v-if="baixando === 'selecionado'" small class="me-1" />PDF
           </BButton>
           <BButton variant="outline-secondary" :disabled="!recursoId" @click="copiarLink">
             {{ copiado ? 'Link copiado' : 'Copiar link' }}
@@ -141,7 +155,7 @@ const periodos = ref([])
 const dados = ref(null)
 const carregando = ref(false)
 const erro = ref('')
-const baixando = ref(false)
+const baixando = ref(null) // null | 'selecionado' | 'todas'
 const copiado = ref(false)
 
 const periodoId = ref(Number(rota.params.periodoId) || null)
@@ -232,19 +246,17 @@ watch([periodoId, tipo, recursoId], ([p, t, r]) => {
   })
 })
 
-async function baixarPdf() {
-  baixando.value = true
+// O PDF da turma ou sala escolhida, ou o de todas as turmas (agrupadas por turno).
+async function baixarPdf(qual) {
+  baixando.value = qual
+  const filtro = qual === 'todas' ? 'tipo=turma' : `tipo=${tipo.value}&recurso=${recursoId.value}`
   erro.value = ''
   try {
-    await baixarArquivo(
-      urlDaApi(
-        `/publico/periodos/${periodoId.value}/pdf?tipo=${tipo.value}&recurso=${recursoId.value}`
-      )
-    )
+    await baixarArquivo(urlDaApi(`/publico/periodos/${periodoId.value}/pdf?${filtro}`))
   } catch (e) {
     erro.value = e.message
   } finally {
-    baixando.value = false
+    baixando.value = null
   }
 }
 

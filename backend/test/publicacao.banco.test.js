@@ -113,6 +113,15 @@ describe.skipIf(!banco)('publicação e consulta (Fase 5)', () => {
       expect(pdf.headers['content-type']).toBe('application/pdf')
       expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-')
 
+      // Sem o recurso: todas as turmas, mas não todas as salas.
+      const todas = await anonimo
+        .get(`/api/publico/periodos/${periodoId}/pdf?tipo=turma`)
+        .buffer()
+        .parse(binario)
+        .expect(200)
+      expect(todas.body.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(2)
+      await anonimo.get(`/api/publico/periodos/${periodoId}/pdf?tipo=sala`).expect(400)
+
       // Sem visão por professor: nem lista de professores, nem PDF de professor.
       expect(Object.keys(body.recursos).sort()).toEqual(['sala', 'turma'])
       const professor = body.aulas[0].professores[0].id
